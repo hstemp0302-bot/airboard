@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"></head><body>
+<title>에어보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
+<style>
+/* Layout: the whole screen is a clean white board (it is what the TV shows). No toolbar on the board in air-pen mode;
+   tools sit in a strip on the right edge (can be hidden) and are also reachable by swipes. Single deliberate look: the board stays white. */
+:root {
+  --board: #ffffff;
+  --ink: #1f2433;
+  --ink-2: #2d3448;
+  --ink-fg: #eef1f8;
+  --muted: #9aa2b5;
+  --accent: #3b74ff;
+  --danger: #e0453a;
+  --sheet: #f6f7fa;
+  --sheet-fg: #1f2433;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color-scheme: light;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--board); color: var(--sheet-fg); font-family: var(--font);
+  overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
+  overscroll-behavior: none; -webkit-touch-callout: none;
+}
+#stage { position: fixed; inset: 0; background: var(--board); }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+#cursor {
+  position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+  border-radius: 50%; pointer-events: none; z-index: 5;
+  border: 3px solid var(--c, #1d1d1f); box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.25);
+  background: transparent; transition: width .08s, height .08s, margin .08s;
+}
+#cursor.down { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: var(--c, #1d1d1f); }
+#cursor.eraser { border-style: dashed; }
+#cursor.eraser.down { background: #fff; }
+/* brief preview ring on the TV when pen color or size changes */
+#flash {
+  position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none; border-radius: 50%;
+  background: var(--c, #1d1d1f); opacity: 0; transition: opacity .5s;
+  box-shadow: 0 0 0 3px #fff, 0 0 0 4px rgba(0,0,0,.2);
+}
+#flash.show { opacity: .9; transition: none; }
+#flash.eraser { background: #fff; border: 2px dashed #888; }
+
+#hint {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(86vw, 40rem); color: var(--muted); pointer-events: none; transition: opacity .5s;
+  font-size: clamp(13px, 2.1vw, 19px); line-height: 1.55;
+  display: grid; grid-template-columns: auto 1fr; gap: .35em 1.1em; align-items: baseline;
+}
+#hint b { color: var(--sheet-fg); font-weight: 600; white-space: nowrap; }
+#hint .full { grid-column: 1 / -1; text-align: center; }
+
+/* Tool strip on the board's right edge: with the board locked to landscape and the phone held upright,
+   this edge is the bottom of the phone, right under the thumb. Two columns of large targets. */
+#tools {
+  --s: 1;
+  position: fixed; z-index: 6; left: 0; top: 0;
+  display: grid; grid-template-columns: repeat(var(--cols, 2), calc(48px * var(--s))); gap: calc(6px * var(--s)); padding: calc(8px * var(--s));
+  background: var(--ink); border-radius: 16px; max-height: calc(100% - 16px); overflow-y: auto;
+  transition: opacity .25s;
+}
+#tools.dim { opacity: .2; }
+#tools .sep { grid-column: 1 / -1; height: 1px; background: var(--ink-2); }
+#tools .handle { grid-column: 1 / -1; display: flex; gap: 4px; }
+#tools .handle .tb { flex: 1; height: calc(34px * var(--s)); width: auto; color: var(--muted); }
+#tMove { cursor: grab; touch-action: none; }
+#tMove.dragging { cursor: grabbing; background: var(--ink-2); color: var(--ink-fg); }
+.tb {
+  width: calc(48px * var(--s)); height: calc(48px * var(--s)); border: 0; border-radius: 12px; background: transparent; color: var(--ink-fg);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+}
+.tb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tb.on { background: var(--ink-2); }
+.tb.armed { background: var(--danger); }
+.tb .sw { width: calc(28px * var(--s)); height: calc(28px * var(--s)); box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
+.tb.on .sw { box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--ink-fg); }
+.tb .dot { border-radius: 50%; background: var(--ink-fg); }
+.tb svg, .ib svg { width: calc(22px * var(--s, 1)); height: calc(22px * var(--s, 1)); stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+#banner {
+  position: fixed; z-index: 7; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+  width: min(calc(100% - 32px), 40rem); display: flex; gap: 10px; align-items: flex-start;
+  background: #fff1e6; color: #6b2e00; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
+  box-shadow: 0 6px 24px rgba(0,0,0,.15);
+}
+#banner span { flex: 1; min-width: 0; }
+#banner button { border: 0; background: transparent; color: inherit; font: 600 18px/1 var(--font); width: 32px; height: 32px; cursor: pointer; flex: none; }
+#toast {
+  position: fixed; z-index: 40; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  background: var(--ink); color: var(--ink-fg); padding: 10px 16px; border-radius: 10px; font-size: 14px;
+  max-width: calc(100% - 32px); text-align: center; transition: opacity .3s; pointer-events: none;
+}
+
+.overlay {
+  position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow-y: auto;
+  background: rgba(20, 24, 36, .55);
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+  touch-action: auto;
+}
+.card {
+  background: var(--sheet); color: var(--sheet-fg); border-radius: 16px; padding: 20px; width: min(100%, 34rem);
+  display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+.card h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
+.card h2 { margin: 0; font-size: 18px; }
+.card p, .card li { margin: 0; font-size: 14px; line-height: 1.6; color: #444b5c; }
+.card ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  flex: 1 1 9rem; min-height: 46px; border: 0; border-radius: 12px; font: 600 15px var(--font); cursor: pointer;
+  background: var(--accent); color: #fff; padding: 0 14px;
+}
+.btn.ghost { background: transparent; color: var(--sheet-fg); box-shadow: inset 0 0 0 1.5px #c9cede; }
+.btn.danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger); }
+.btn.danger.armed { background: var(--danger); color: #fff; }
+.btn:focus-visible, .sw:focus-visible, .seg button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.warn { background: #fff1e6; color: #8a3b00; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.row { display: flex; flex-direction: column; gap: 6px; }
+.row > .lbl, .row label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.row label span { font-weight: 400; color: #5b6275; font-variant-numeric: tabular-nums; }
+.row input[type=range] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { flex: 1; min-height: 40px; min-width: 3.5rem; border-radius: 10px; border: 0; font: 600 14px var(--font); background: #e6e9f1; color: var(--sheet-fg); cursor: pointer; }
+.seg button.on { background: var(--sheet-fg); color: #fff; }
+.swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.sw { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--c); cursor: pointer; box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px #c9cede; }
+.sw.on { box-shadow: 0 0 0 3px var(--sheet), 0 0 0 5px var(--sheet-fg); }
+.sw.eraser { background: #fff; border: 2px dashed #8a93a8; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
+.cols > * { min-width: 0; }
+@media (max-width: 560px) { .cols { grid-template-columns: 1fr; } }
+.gest { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; line-height: 1.5; color: #444b5c; }
+.gest b { color: var(--sheet-fg); white-space: nowrap; }
+.small { font-size: 12px !important; color: #6b7285 !important; }
+@media (max-height: 560px) {
+  .card { padding: 16px; gap: 10px; }
+  .card h1 { font-size: 20px; }
+  .card p, .card li { font-size: 13px; line-height: 1.5; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div id="stage">
+  <canvas id="base"></canvas>
+  <canvas id="live"></canvas>
+</div>
+<div id="hint" hidden></div>
+<div id="flash"></div>
+<div id="cursor" hidden></div>
+<div id="tools" hidden>
+  <div class="handle">
+    <button class="tb" id="tMove" title="끌어서 옮기기" aria-label="버튼 띠 옮기기"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
+    <button class="tb" id="tSmaller" title="버튼 작게" aria-label="버튼 작게"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button class="tb" id="tBigger" title="버튼 크게" aria-label="버튼 크게"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+  </div>
+  <div id="penBtns" style="display:contents"></div>
+  <div class="sep"></div>
+  <button class="tb" id="tSize" title="굵기 바꾸기" aria-label="굵기 바꾸기"><span class="dot" id="tSizeDot"></span></button>
+  <button class="tb" id="tUndo" title="되돌리기" aria-label="되돌리기"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <button class="tb" id="tCenter" title="커서 가운데로" aria-label="커서 가운데로"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+  <button class="tb" id="tClear" title="모두 지우기" aria-label="모두 지우기"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+  <button class="tb" id="tSettings" title="설정" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+  <button class="tb" id="tHide" title="버튼 숨기기" aria-label="버튼 숨기기"><svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 4l16 16"/></svg></button>
+</div>
+<button class="tb" id="tShow" hidden title="버튼 보이기" aria-label="버튼 보이기" style="position:fixed;z-index:6;left:0;top:0;background:var(--ink);opacity:.5"><svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="3"/></svg></button>
+
+<div class="overlay" id="start">
+  <div class="card">
+    <h1>에어보드</h1>
+    <p>폰을 리모컨처럼 세로로 쥐고 TV를 가리키며 움직이면 흰 화면에 그려져요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
+    <ol>
+      <li>폰에서 <b>스마트 뷰</b>를 켜고 TV를 고르세요.</li>
+      <li><b>에어펜으로 시작</b>을 누르면 TV에 가로 화이트보드가 꽉 차게 나와요. 폰은 세로로 편하게 쥐면 돼요.</li>
+      <li>엄지로 화면 아무 데나 <b>누르고 있는 동안만</b> 그려져요. 폰 화면은 안 봐도 돼요.</li>
+    </ol>
+    <div class="gest">
+      <b>좌우로 쓸기</b><span>펜 색 바꾸기 (지우개 포함)</span>
+      <b>위로 쓸기</b><span>방금 그린 획 지우기</span>
+      <b>아래로 쓸기</b><span>펜 굵기 바꾸기</span>
+      <b>두 번 톡톡</b><span>커서를 가운데로</span>
+      <b>화면 끝 버튼</b><span>색, 굵기, 되돌리기, 가운데로, 모두 지우기, 설정. 맨 위 손잡이로 옮기고 −/+로 크기 조절</span>
+    </div>
+    <div class="warn" id="frameWarn" hidden>지금은 Claude 미리보기 화면 안에서 열려 있어요. 여기서는 폰 움직임 센서가 막혀 있어서 에어펜이 동작하지 않고, 손가락으로 화면에 대고 그리기만 돼요. 에어펜은 일반 https 주소로 열어야 해요.</div>
+    <div class="warn" id="secureWarn" hidden>이 주소는 https가 아니라서 움직임 센서를 쓸 수 없어요. https 주소로 열거나 손가락 모드를 쓰세요.</div>
+    <div class="btns">
+      <button class="btn" id="btnAir">에어펜으로 시작</button>
+      <button class="btn ghost" id="btnFinger">손가락으로 그리기</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="menu" hidden>
+  <div class="card">
+    <h2>설정</h2>
+    <div class="cols">
+      <div class="row">
+        <label for="sens">감도 <span id="sensVal"></span></label>
+        <input type="range" id="sens" min="15" max="90" step="5">
+        <p class="small">폰을 이만큼 돌리면 커서가 화면 끝에서 끝까지 가요. 작을수록 빨라요.</p>
+      </div>
+      <div class="row">
+        <label for="smooth">떨림 보정 <span id="smoothVal"></span></label>
+        <input type="range" id="smooth" min="0" max="4" step="1">
+      </div>
+      <label class="check"><input type="checkbox" id="accel"> 빠르게 휘두르면 더 멀리 (가속)</label>
+      <label class="check"><input type="checkbox" id="haptic"> 진동으로 알려 주기</label>
+      <label class="check"><input type="checkbox" id="invX"> 좌우 방향 반대로</label>
+      <label class="check"><input type="checkbox" id="invY"> 위아래 방향 반대로</label>
+    </div>
+    <div class="row"><span class="lbl">입력 방식</span><div class="seg"><button id="modeAir">에어펜</button><button id="modeFinger">손가락</button></div></div>
+    <p class="small" id="calib"></p>
+    <p class="small" id="diag"></p>
+    <div class="btns"><button class="btn" id="mClose">닫기</button></div>
+  </div>
+</div>
+
+<div id="banner" hidden role="status"><span id="bannerText"></span><button id="bannerClose" aria-label="안내 닫기">×</button></div>
+<div id="toast" style="opacity:0"></div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const base = $('#base'), live = $('#live');
+  const bctx = base.getContext('2d'), lctx = live.getContext('2d');
+  const cursorEl = $('#cursor'), hint = $('#hint'), flashEl = $('#flash');
+
+  const PENS = [
+    { name: '검정', c: '#1d1d1f' }, { name: '빨강', c: '#e5383b' }, { name: '파랑', c: '#1f6feb' },
+    { name: '초록', c: '#2a9d55' }, { name: '지우개', c: '#ffffff', eraser: true },
+  ];
+  const SIZES = [{ name: '가늘게', w: 0.005 }, { name: '보통', w: 0.010 }, { name: '굵게', w: 0.020 }];
+  const ERASER_SCALE = 4;
+  const SMOOTH = [3.0, 1.8, 1.0, 0.6, 0.35];     // One Euro min cutoff (Hz), lower = steadier
+  const SMOOTH_LABEL = ['끔', '약', '보통', '강', '최강'];
+
+  // 1. stroke quality
+  const START_FREEZE_MS = 90;      // ignore the phone's jolt when the thumb lands
+  const END_TRIM_MS = 70;          // always drop the tail recorded while the thumb lifts
+  const END_SCAN_MS = 180;         // look this far back for a lift spike
+  // 2. drift
+  const DEADZONE = 0.5;            // deg/s after bias removal
+  const STILL_RATE = 3;            // deg/s: below this the phone counts as resting
+  const STILL_MS = 600;            // rest this long before learning gyro bias
+  const BIAS_MAX = 3;              // deg/s
+  // 3. gestures
+  const SWIPE_MIN = 45;            // px of finger travel
+  const SWIPE_MS = 350;            // must happen this fast after touch-down
+  const TAP_MS = 200, TAP_MOVE = 12, DTAP_GAP = 320;
+
+  const settings = { sens: 40, smooth: 2, invX: false, invY: false, accel: true, haptic: true };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem('airboard.settings') || '{}')); } catch (e) {}
+  const saveSettings = () => { try { localStorage.setItem('airboard.settings', JSON.stringify(settings)); } catch (e) {} };
+
+  let W = 0, H = 0, DPR = 1;
+  const strokes = [];
+  let cur = null, mode = null, penIdx = 0, sizeIdx = 1;
+  let penDown = false, liveDirty = false;
+  let rx = 0, ry = 0, x = 0, y = 0;
+  let freezeUntil = 0;
+
+  class OneEuro {
+    constructor(minCutoff, beta, dCutoff) { this.mc = minCutoff; this.beta = beta; this.dc = dCutoff; this.reset(); }
+    reset(v) { this.x = v === undefined ? null : v; this.dx = 0; this.t = null; }
+    alpha(c, dt) { const tau = 1 / (2 * Math.PI * c); return 1 / (1 + tau / dt); }
+    filter(v, t) {
+      if (this.x === null || this.t === null) { this.x = v; this.t = t; return v; }
+      const dt = Math.max(t - this.t, 1e-3); this.t = t;
+      const d = (v - this.x) / dt;
+      this.dx += this.alpha(this.dc, dt) * (d - this.dx);
+      const c = this.mc + this.beta * Math.abs(this.dx);
+      this.x += this.alpha(c, dt) * (v - this.x);
+      return this.x;
+    }
+  }
+  const fx = new OneEuro(1, 0.004, 1), fy = new OneEuro(1, 0.004, 1);
+  const applySmooth = () => { fx.mc = fy.mc = SMOOTH[settings.smooth] ?? 1; };
+  applySmooth();
+
+  const buzz = (p) => { if (settings.haptic && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } };
+
+  // ---------- canvas ----------
+  function resize() {
+    const oW = W, oH = H;
+    DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+    W = window.innerWidth; H = window.innerHeight;
+    for (const c of [base, live]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+    bctx.setTransform(DPR, 0, 0, DPR, 0, 0); lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (oW && oH) { rx *= W / oW; ry *= H / oH; } else { rx = W / 2; ry = H / 2; }
+    x = rx; y = ry; fx.reset(x); fy.reset(y);
+    redrawBase(); liveDirty = true;
+  }
+  function drawStroke(ctx, s) {
+    const p = s.pts; if (!p.length) return;
+    ctx.strokeStyle = s.color; ctx.fillStyle = s.color;
+    ctx.lineWidth = Math.max(1, s.w * H); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (p.length === 1) { ctx.beginPath(); ctx.arc(p[0][0] * H, p[0][1] * H, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); return; }
+    ctx.beginPath(); ctx.moveTo(p[0][0] * H, p[0][1] * H);
+    for (let i = 1; i < p.length - 1; i++) {
+      const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(p[i][0] * H, p[i][1] * H, mx * H, my * H);
+    }
+    const l = p[p.length - 1]; ctx.lineTo(l[0] * H, l[1] * H); ctx.stroke();
+  }
+  function redrawBase() { bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, W, H); for (const s of strokes) drawStroke(bctx, s); }
+  function frame() {
+    if (liveDirty) { lctx.clearRect(0, 0, W, H); if (cur) drawStroke(lctx, cur); liveDirty = false; }
+    cursorEl.style.transform = `translate(${x}px, ${y}px)`;
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- strokes ----------
+  const pen = () => PENS[penIdx];
+  function strokeWidth() { return SIZES[sizeIdx].w * (pen().eraser ? ERASER_SCALE : 1); }
+  function beginStroke(px, py) {
+    cur = { color: pen().c, w: strokeWidth(), pts: [[px / H, py / H, performance.now()]] };
+    penDown = true; liveDirty = true; cursorEl.classList.add('down'); toolsEl.classList.add('dim'); hideHint();
+  }
+  function addPoint(px, py) {
+    if (!cur) return;
+    const l = cur.pts[cur.pts.length - 1];
+    const dx = px / H - l[0], dy = py / H - l[1];
+    if (dx * dx + dy * dy < (0.6 / H) ** 2) return;
+    cur.pts.push([px / H, py / H, performance.now()]); liveDirty = true;
+  }
+  function cancelStroke() { cur = null; penDown = false; liveDirty = true; cursorEl.classList.remove('down'); toolsEl.classList.remove('dim'); }
+  // Remove the hook a thumb lift leaves: drop the last END_TRIM_MS, and if the speed spikes inside
+  // the last END_SCAN_MS (compared with the stroke's typical speed), cut from the spike.
+  function trimTail(pts, now) {
+    if (pts.length < 3) return pts;
+    const speeds = [];
+    for (let i = 1; i < pts.length; i++) {
+      const dt = Math.max(pts[i][2] - pts[i - 1][2], 1);
+      speeds.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / dt);
+    }
+    const sorted = speeds.filter((_, i) => pts[i + 1][2] < now - END_SCAN_MS).sort((a, b) => a - b);
+    const typical = sorted.length >= 4 ? sorted[Math.floor(sorted.length / 2)] : null;
+    let cutAt = pts.length;
+    while (cutAt > 1 && pts[cutAt - 1][2] > now - END_TRIM_MS) cutAt--;
+    if (typical !== null) {
+      for (let i = 1; i < cutAt; i++) {
+        if (pts[i][2] < now - END_SCAN_MS) continue;
+        if (speeds[i - 1] > Math.max(typical * 3, 0.0015)) { cutAt = i; break; }
+      }
+    }
+    return pts.slice(0, Math.max(cutAt, 1));
+  }
+  function endStroke(trim) {
+    if (!cur) return;
+    const now = performance.now();
+    const pts = trim ? trimTail(cur.pts, now) : cur.pts;
+    const s = { color: cur.color, w: cur.w, pts: pts.map((q) => [q[0], q[1]]) };
+    strokes.push(s); drawStroke(bctx, s);
+    cur = null; penDown = false; liveDirty = true; cursorEl.classList.remove('down'); toolsEl.classList.remove('dim');
+  }
+
+  // ---------- air pen ----------
+  let up = [0, 0, 1], gInit = false, rightAxis = 'x', lastT = 0, motionSeen = 0, motionValid = 0, permResult = '-';
+  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0;
+  const norm = (v) => Math.hypot(v[0], v[1], v[2]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const dead = (v) => (Math.abs(v) < DEADZONE ? 0 : v - Math.sign(v) * DEADZONE);
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+
+  function onMotion(e) {
+    const r = e.rotationRate;
+    if (!r || (r.alpha == null && r.beta == null && r.gamma == null)) return;
+    motionSeen++;
+    // Some blocked browsers still fire events but with every value exactly 0. A real gyro always shows a little noise.
+    if (Math.abs(r.alpha || 0) + Math.abs(r.beta || 0) + Math.abs(r.gamma || 0) > 1e-4) motionValid++;
+    const t = e.timeStamp || performance.now();
+    let dt = lastT ? (t - lastT) / 1000 : 0.016; lastT = t;
+    if (!(dt > 0) || dt > 0.1) dt = 0.016;
+    const now = performance.now();
+
+    const g = e.accelerationIncludingGravity;
+    if (g && g.x != null) {
+      const v = [g.x, g.y, g.z], n = norm(v);
+      if (n > 3) {
+        const u = [v[0] / n, v[1] / n, v[2] / n];
+        if (!gInit) { up = u; gInit = true; }
+        else { const k = 0.08; up = up.map((c, i) => c + (u[i] - c) * k); const m = norm(up) || 1; up = up.map((c) => c / m); }
+      }
+    }
+    const raw = [r.beta || 0, r.gamma || 0, r.alpha || 0];
+
+    // 2. Learn gyro bias while the phone rests (not while drawing).
+    if (norm(raw) < STILL_RATE && !penDown) {
+      if (!stillSince) stillSince = now;
+      if (now - stillSince > STILL_MS) {
+        bias = bias.map((b, i) => clamp(b + (raw[i] - b) * 0.03, -BIAS_MAX, BIAS_MAX));
+        biasLearned = now;
+      }
+    } else stillSince = 0;
+    const w = raw.map((v, i) => v - bias[i]);
+
+    // Grip: whichever device axis lies most horizontal is "right" (portrait, landscape, flat or upright).
+    const hx = 1 - up[0] * up[0], hy = 1 - up[1] * up[1];
+    if (rightAxis === 'x' && hy > hx + 0.25) rightAxis = 'y';
+    else if (rightAxis === 'y' && hx > hy + 0.25) rightAxis = 'x';
+    let rv = rightAxis === 'x' ? [1, 0, 0] : [0, up[0] > 0 ? -1 : 1, 0];
+    const d = dot(rv, up); rv = rv.map((c, i) => c - d * up[i]);
+    const rn = norm(rv) || 1; rv = rv.map((c) => c / rn);
+
+    const yaw = dead(dot(w, up));    // + = turning left
+    const pitch = dead(dot(w, rv));  // + = pointing up
+    if (now < freezeUntil) return;
+
+    // 1. Speed curve: slow, careful moves get finer control; quick sweeps travel farther.
+    const speed = Math.hypot(yaw, pitch);
+    const gain = settings.accel ? 0.6 + 0.8 * clamp((speed - 5) / 55, 0, 1) : 1;
+    const pxPerDeg = (W / settings.sens) * gain;
+    // 2. Clamping the raw point at the edge re-anchors it: turn back and the cursor leaves the edge at once.
+    rx = clamp(rx + (settings.invX ? 1 : -1) * yaw * dt * pxPerDeg, 0, W);
+    ry = clamp(ry + (settings.invY ? 1 : -1) * pitch * dt * pxPerDeg, 0, H);
+    x = fx.filter(rx, now / 1000); y = fy.filter(ry, now / 1000);
+    if (penDown) addPoint(x, y);
+  }
+  function centerCursor() { rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y); }
+
+  // ---------- 3. touch: draw + gestures ----------
+  const stage = $('#stage');
+  const active = new Map();          // pointerId -> {x0, y0, t0, x, y}
+  let touchStart = null;             // first finger of the current touch
+  let multi = false, lastTapAt = 0, tapTimer = 0, tapCount = 0;
+
+  // Convert a screen-space swipe into the phone's own portrait frame, so "up" means toward the phone's top
+  // even when the board is locked to landscape and the phone is held upright.
+  function toGrip(dx, dy) {
+    const a = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
+    return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+  }
+
+  stage.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    const now = performance.now();
+    active.set(e.pointerId, { x0: e.clientX, y0: e.clientY, t0: now, x: e.clientX, y: e.clientY });
+    if (active.size === 1) {
+      multi = false; touchStart = active.get(e.pointerId);
+      if (mode === 'finger') { x = e.clientX; y = e.clientY; beginStroke(x, y); }
+      else { freezeUntil = now + START_FREEZE_MS; rx = x; ry = y; fx.reset(x); fy.reset(y); beginStroke(x, y); buzz(8); }
+    } else if (active.size === 2) {
+      multi = true; cancelStroke();      // two fingers: not drawing
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const a = active.get(e.pointerId); if (!a) return;
+    a.x = e.clientX; a.y = e.clientY;
+    if (multi) return;
+    if (mode === 'finger') {
+      if (!penDown) return;
+      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ev of (list.length ? list : [e])) addPoint(ev.clientX, ev.clientY);
+      x = e.clientX; y = e.clientY; return;
+    }
+    // Air mode: a quick finger slide right after touch-down is a swipe, not a stroke.
+    if (penDown && performance.now() - a.t0 < SWIPE_MS && Math.hypot(a.x - a.x0, a.y - a.y0) > SWIPE_MIN) {
+      cancelStroke(); a.swipe = true;
+    }
+  });
+  function release(e) {
+    const a = active.get(e.pointerId); if (!a) return;
+    active.delete(e.pointerId);
+    const now = performance.now();
+    if (multi) {
+      if (active.size === 0) {
+        multi = false;
+      }
+      return;
+    }
+    if (active.size) return;
+    if (mode === 'finger') { endStroke(false); return; }
+
+    if (a.swipe) { doSwipe(a.x - a.x0, a.y - a.y0); freezeUntil = now + START_FREEZE_MS; return; }
+    const isTap = now - a.t0 < TAP_MS && Math.hypot(a.x - a.x0, a.y - a.y0) < TAP_MOVE;
+    if (isTap) {
+      // A tap is a command, not a dot: drop the would-be stroke and count taps.
+      cancelStroke();
+      tapCount = now - lastTapAt < DTAP_GAP ? tapCount + 1 : 1; lastTapAt = now;
+      clearTimeout(tapTimer);
+      if (tapCount === 2) tapTimer = setTimeout(() => { if (tapCount === 2) { tapCount = 0; centerCursor(); buzz(30); pulse(); } }, DTAP_GAP);
+    } else {
+      endStroke(true);
+    }
+    freezeUntil = now + START_FREEZE_MS;
+  }
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  function doSwipe(dx, dy) {
+    const [gx, gy] = toGrip(dx, dy);
+    if (Math.abs(gx) > Math.abs(gy)) {
+      penIdx = (penIdx + (gx > 0 ? 1 : PENS.length - 1)) % PENS.length;
+      setPen(); buzz(pen().eraser ? 160 : Array(penIdx + 1).fill(35).flatMap((v) => [v, 60]));
+    } else if (gy < 0) {
+      undo(); buzz([20, 50, 20]);
+    } else {
+      sizeIdx = (sizeIdx + 1) % SIZES.length; setPen(); buzz(20 + sizeIdx * 40);
+    }
+  }
+
+  // ---------- pen state + TV feedback ----------
+  let flashTimer = 0;
+  function pulse() {
+    const px = Math.max(26, strokeWidth() * H + 18);
+    flashEl.style.width = flashEl.style.height = px + 'px';
+    flashEl.style.transform = `translate(${x - px / 2}px, ${y - px / 2}px)`;
+    flashEl.style.setProperty('--c', pen().c);
+    flashEl.classList.toggle('eraser', !!pen().eraser);
+    flashEl.classList.add('show');
+    clearTimeout(flashTimer); flashTimer = setTimeout(() => flashEl.classList.remove('show'), 350);
+  }
+  function setPen() {
+    cursorEl.style.setProperty('--c', pen().eraser ? '#8a93a8' : pen().c);
+    cursorEl.classList.toggle('eraser', !!pen().eraser);
+    pulse(); paintTools(); saveSettings();
+  }
+  function undo() { strokes.pop(); redrawBase(); }
+
+  // ---------- menu ----------
+  const penBtns = $('#penBtns'), toolsEl = $('#tools');
+  PENS.forEach((p, i) => {
+    const b = document.createElement('button'); b.className = 'tb';
+    b.setAttribute('aria-label', p.name); b.title = p.name;
+    const s = document.createElement('span'); s.className = 'sw' + (p.eraser ? ' eraser' : ''); s.style.setProperty('--c', p.c);
+    b.appendChild(s); b.onclick = () => { penIdx = i; setPen(); buzz(15); }; penBtns.appendChild(b);
+  });
+  $('#tSize').onclick = () => { sizeIdx = (sizeIdx + 1) % SIZES.length; setPen(); buzz(15); };
+  $('#tUndo').onclick = () => { undo(); buzz(15); };
+  $('#tCenter').onclick = () => { centerCursor(); pulse(); buzz(30); };
+  $('#tSettings').onclick = () => { paintMenu(); $('#menu').hidden = false; };
+  $('#tHide').onclick = () => {
+    const r = toolsEl.getBoundingClientRect(), show = $('#tShow');
+    toolsEl.hidden = true; show.hidden = false;
+    show.style.left = clamp(r.left, 0, W - 48) + 'px'; show.style.top = clamp(r.top, 0, H - 48) + 'px';
+  };
+  $('#tShow').onclick = () => { toolsEl.hidden = false; $('#tShow').hidden = true; placeTools(); };
+
+  // Tool strip: drag to move, -/+ to resize. Position (as a share of the screen) and size are remembered on this phone.
+  const layout = { x: null, y: null, s: 1 };
+  try { Object.assign(layout, JSON.parse(localStorage.getItem('airboard.tools') || '{}')); } catch (e) {}
+  const saveLayout = () => { try { localStorage.setItem('airboard.tools', JSON.stringify(layout)); } catch (e) {} };
+  function placeTools() {
+    if (toolsEl.hidden) return;
+    toolsEl.style.setProperty('--s', layout.s);
+    // Add columns when the strip would not fit the screen height, so no button is ever cut off.
+    let cols = 2; toolsEl.style.setProperty('--cols', cols);
+    while (toolsEl.scrollHeight > H - 8 && cols < 6) toolsEl.style.setProperty('--cols', ++cols);
+    const r = toolsEl.getBoundingClientRect();
+    let px = layout.x === null ? W - r.width - 8 : layout.x * W;
+    let py = layout.y === null ? (H - r.height) / 2 : layout.y * H;
+    px = clamp(px, 0, Math.max(0, W - r.width)); py = clamp(py, 0, Math.max(0, H - r.height));
+    toolsEl.style.left = px + 'px'; toolsEl.style.top = py + 'px';
+  }
+  function resizeTools(step) {
+    const r = toolsEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    layout.s = Math.round(clamp(layout.s + step, 0.7, 1.6) * 100) / 100;
+    layout.x = null; placeTools();
+    const n = toolsEl.getBoundingClientRect();     // grow or shrink around the strip's center
+    layout.x = (cx - n.width / 2) / W; layout.y = (cy - n.height / 2) / H;
+    placeTools(); saveLayout(); buzz(15);
+  }
+  $('#tSmaller').onclick = () => resizeTools(-0.15);
+  $('#tBigger').onclick = () => resizeTools(0.15);
+  const mover = $('#tMove');
+  let drag = null;
+  mover.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = toolsEl.getBoundingClientRect();
+    drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height };
+    try { mover.setPointerCapture(e.pointerId); } catch (_) {}
+    mover.classList.add('dragging');
+  });
+  mover.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const px = clamp(e.clientX - drag.dx, 0, Math.max(0, W - drag.w)), py = clamp(e.clientY - drag.dy, 0, Math.max(0, H - drag.h));
+    toolsEl.style.left = px + 'px'; toolsEl.style.top = py + 'px';
+    layout.x = px / W; layout.y = py / H;
+  });
+  const endDrag = (e) => { if (!drag || e.pointerId !== drag.id) return; drag = null; mover.classList.remove('dragging'); saveLayout(); };
+  mover.addEventListener('pointerup', endDrag);
+  mover.addEventListener('pointercancel', endDrag);
+  function paintTools() {
+    [...penBtns.children].forEach((b, i) => b.classList.toggle('on', i === penIdx));
+    const dot = $('#tSizeDot'); dot.style.width = dot.style.height = (8 + sizeIdx * 7) + 'px';
+    $('#tSize').title = '굵기: ' + SIZES[sizeIdx].name;
+  }
+  function paintMenu() {
+    $('#sens').value = settings.sens; $('#sensVal').textContent = settings.sens + '°';
+    $('#smooth').value = settings.smooth; $('#smoothVal').textContent = SMOOTH_LABEL[settings.smooth];
+    for (const k of ['invX', 'invY', 'accel', 'haptic']) $('#' + k).checked = !!settings[k];
+    $('#modeAir').classList.toggle('on', mode === 'air'); $('#modeFinger').classList.toggle('on', mode === 'finger');
+    const bmag = Math.hypot(...bias);
+    $('#diag').textContent = `센서 상태: 받은 신호 ${motionSeen}개, 유효 ${motionValid}개 · 권한 ${permResult} · 미리보기 안 ${inFrame ? '예' : '아니오'} · https ${window.isSecureContext ? '예' : '아니오'}`;
+    $('#calib').textContent = mode === 'air'
+      ? (biasLearned ? `자이로 자동 보정됨 (치우침 ${bmag.toFixed(2)}°/초). 폰을 1초쯤 가만히 두면 다시 맞춰져요.` : '폰을 1초쯤 가만히 두면 자이로 치우침을 자동으로 맞춰요.')
+      : '';
+  }
+  $('#mClose').onclick = () => { $('#menu').hidden = true; };
+  let clearTimer = 0;
+  $('#tClear').onclick = (e) => {
+    const b = e.currentTarget;
+    if (!b.classList.contains('armed')) {
+      b.classList.add('armed'); buzz([20, 40, 20]); toast('한 번 더 누르면 모두 지워요');
+      clearTimeout(clearTimer); clearTimer = setTimeout(() => b.classList.remove('armed'), 2500); return;
+    }
+    b.classList.remove('armed'); strokes.length = 0; redrawBase(); buzz(120); toast('모두 지웠어요');
+  };
+  $('#sens').oninput = (e) => { settings.sens = +e.target.value; saveSettings(); paintMenu(); };
+  $('#smooth').oninput = (e) => { settings.smooth = +e.target.value; applySmooth(); saveSettings(); paintMenu(); };
+  for (const k of ['invX', 'invY', 'accel', 'haptic']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
+  $('#modeAir').onclick = () => { startAir(); paintMenu(); };
+  $('#modeFinger').onclick = () => { setMode('finger'); paintMenu(); };
+
+  // ---------- helpers ----------
+  let toastTimer = 0;
+  function toast(msg, ms = 2200) {
+    const t = $('#toast'); t.textContent = msg; t.style.opacity = '1';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.style.opacity = '0'), ms);
+  }
+  let hintShown = false;
+  function showHint() {
+    hint.replaceChildren();
+    const add = (k, v) => { const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.textContent = v; hint.append(b, s); };
+    if (mode === 'air') {
+      const f = document.createElement('span'); f.className = 'full'; f.textContent = '화면을 누르고 있는 동안 그려져요'; hint.append(f);
+      add('좌우로 쓸기', '펜 색 · 지우개'); add('위로 쓸기', '되돌리기'); add('아래로 쓸기', '굵기');
+      add('두 번 톡톡', '커서 가운데로');
+    } else {
+      const f = document.createElement('span'); f.className = 'full'; f.textContent = '손가락으로 화면에 그려 보세요'; hint.append(f);
+    }
+    hint.hidden = false; hint.style.opacity = '1'; hintShown = true;
+  }
+  function hideHint() { if (hintShown) { hint.style.opacity = '0'; hintShown = false; } }
+
+  let wakeLock = null;
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode) keepAwake(); });
+
+  // Board stays landscape (fills the 16:9 TV) while the phone is held upright like a remote.
+  function goFullscreen(lock) {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) return;
+    try {
+      const p = req.call(el, { navigationUI: 'hide' });
+      if (p && p.then) p.then(() => {
+        if (!lock) return;
+        try { screen.orientation.lock('landscape-primary').catch(() => screen.orientation.lock('landscape').catch(() => {})); } catch (e) {}
+      }).catch(() => {});
+    } catch (e) {}
+  }
+
+  function enterBoard() { $('#start').hidden = true; cursorEl.hidden = false; toolsEl.hidden = false; placeTools(); setPen(); keepAwake(); }
+  function setMode(m) {
+    mode = m;
+    if (m === 'finger') window.removeEventListener('devicemotion', onMotion);
+    showHint();
+  }
+  let inFrame = false;
+  try { inFrame = window.self !== window.top; } catch (e) { inFrame = true; }
+
+  function showBanner(msg) { $('#bannerText').textContent = msg; $('#banner').hidden = false; }
+  $('#bannerClose').onclick = () => { $('#banner').hidden = true; };
+  const FINGER_TIP = ' 지금은 손가락 모드예요. 손가락을 화면에 대고 움직이면 그려져요.';
+  function fallback(why) {
+    enterBoard(); setMode('finger');
+    const msg = {
+      frame: '이 Claude 미리보기 화면에서는 폰 움직임 센서가 막혀 있어 에어펜을 쓸 수 없어요. 에어펜은 일반 https 주소로 열어야 해요.',
+      denied: '움직임 센서 권한이 거부됐어요. 브라우저의 사이트 설정에서 동작 및 방향 센서를 허용한 뒤 다시 시작하세요.',
+      insecure: '이 주소는 https가 아니라서 브라우저가 움직임 센서를 막아요.',
+      silent: '이 브라우저에서 움직임 센서 값이 들어오지 않아요. 크롬이나 삼성 인터넷으로 열어 보세요.',
+    }[why] || '움직임 센서를 켤 수 없었어요.';
+    showBanner(msg + FINGER_TIP);
+  }
+  function startAir() {
+    goFullscreen(true);
+    $('#banner').hidden = true;
+    if (!window.isSecureContext) { fallback('insecure'); return; }
+    const needAsk = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+    let ask;
+    try { ask = needAsk ? DeviceMotionEvent.requestPermission() : Promise.resolve('granted'); } catch (e) { ask = Promise.reject(e); }
+    // Some embedded views never answer the permission request; don't wait forever.
+    const timeout = new Promise((res) => setTimeout(() => res('timeout'), 3000));
+    Promise.race([ask, timeout]).then((res) => {
+      permResult = res;
+      if (res !== 'granted') { fallback(inFrame ? 'frame' : res === 'denied' ? 'denied' : 'silent'); return; }
+      enterBoard(); setMode('air'); centerCursor();
+      window.addEventListener('devicemotion', onMotion);
+      const valid = motionValid;
+      setTimeout(() => {
+        if (mode === 'air' && motionValid === valid) fallback(inFrame ? 'frame' : 'silent');
+      }, 2000);
+    }).catch(() => { permResult = 'error'; fallback(inFrame ? 'frame' : 'denied'); });
+  }
+
+  $('#btnAir').onclick = startAir;
+  $('#btnFinger').onclick = () => { goFullscreen(false); enterBoard(); setMode('finger'); };
+  if (!window.isSecureContext) $('#secureWarn').hidden = false;
+  if (inFrame) $('#frameWarn').hidden = false;
+
+  window.addEventListener('resize', () => { resize(); placeTools(); });
+  resize(); requestAnimationFrame(frame);
+  window.airboard = {
+    strokes, get cursor() { return { x, y }; }, get mode() { return mode; },
+    get pen() { return { pen: PENS[penIdx].name, size: SIZES[sizeIdx].name }; }, get bias() { return bias.slice(); },
+  };
+})();
+</script>
+
+</body></html>
