@@ -180,7 +180,7 @@ body {
 
 <div class="overlay" id="start">
   <div class="card">
-    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 7 · 진단 표시</span></h1>
+    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 8 · 따라 쓰기 보정</span></h1>
     <p>폰을 리모컨처럼 세로로 쥐고 TV를 가리키며 움직이면 흰 화면에 그려져요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
     <ol>
       <li>폰에서 <b>스마트 뷰</b>를 켜고 TV를 고르세요.</li>
@@ -224,7 +224,10 @@ body {
     </div>
     <div class="row"><span class="lbl">커서 방식</span><div class="seg"><button id="ptAbs">가리키는 곳에 (TV 모서리 맞춤)</button><button id="ptRel">마우스처럼</button></div>
       <p class="small">"가리키는 곳에"는 폰이 TV의 어디를 가리키는지에 커서가 맞춰져요. 감도와 가속은 "마우스처럼"에만 쓰여요.</p></div>
-    <div class="btns"><button class="btn ghost" id="mCorners">TV 모서리 다시 맞추기</button></div>
+    <div class="btns"><button class="btn ghost" id="mCorners">TV 모서리 다시 맞추기</button><button class="btn" id="mTrain">따라 쓰기로 보정하기</button></div>
+    <label class="check"><input type="checkbox" id="useFit"> 따라 쓰기 보정 결과 쓰기</label>
+    <div class="btns"><button class="btn ghost" id="mFitReset">따라 쓰기 기록 지우기</button></div>
+    <p class="small" id="fitText"></p>
     <div class="row"><span class="lbl">입력 방식</span><div class="seg"><button id="modeAir">에어펜</button><button id="modeFinger">손가락</button></div></div>
     <p class="small" id="calib"></p>
     <label class="check"><input type="checkbox" id="diag"> 진단 표시 (화면 왼쪽 아래에 센서 값)</label>
@@ -242,6 +245,7 @@ body {
   </div>
 </div>
 <div id="cornerBox" hidden style="position:fixed;inset:0;z-index:8;pointer-events:none">
+  <button class="btn ghost" id="cornerSkip" style="position:absolute;left:calc(12px + env(safe-area-inset-left, 0px));bottom:calc(12px + env(safe-area-inset-bottom, 0px));pointer-events:auto;min-height:40px;background:var(--sheet);font-size:13px">모서리 없이 기본 크기로</button>
   <div id="cornerTarget" style="position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 6px rgba(224,69,58,.25),0 0 0 14px rgba(224,69,58,.12)"></div>
   <div class="card" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100% - 140px),30rem);text-align:center;align-items:center">
     <h2 id="cornerTitle"></h2>
@@ -250,6 +254,15 @@ body {
   </div>
 </div>
 <div id="banner" hidden role="status"><span id="bannerText"></span><button id="bannerClose" aria-label="안내 닫기">×</button></div>
+<div id="trainBox" hidden style="position:fixed;z-index:8;left:50%;top:calc(8px + env(safe-area-inset-top, 0px));transform:translateX(-50%);width:min(calc(100% - 32px),36rem)">
+  <div class="card" style="padding:8px 12px;gap:6px;flex-direction:row;align-items:center;flex-wrap:wrap">
+    <div style="flex:1 1 14rem;min-width:0">
+      <h2 id="trainTitle" style="font-size:14px;line-height:1.4"></h2>
+      <p id="trainSub" class="small" style="line-height:1.4"></p>
+    </div>
+    <button class="btn ghost" id="trainSkip" style="min-height:34px;flex:none;font-size:13px">건너뛰기</button><button class="btn ghost" id="trainStop" style="min-height:34px;flex:none;font-size:13px">그만</button>
+  </div>
+</div>
 <div id="diagPanel" hidden></div>
 <div id="toast" style="opacity:0"></div>
 
@@ -285,7 +298,7 @@ body {
   const TAP_MS = 200, TAP_MOVE = 12, DTAP_GAP = 320;
 
   // v2 defaults are much calmer: real use showed 40° was far too fast for a hand-held phone.
-  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true, diag: true };
+  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true, diag: true, useFit: true };
   const settings = { ...DEFAULTS };
   try {
     const saved = JSON.parse(localStorage.getItem('airboard.settings') || '{}');
@@ -347,7 +360,7 @@ body {
   }
   function redrawBase() { bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, W, H); for (const s of strokes) drawStroke(bctx, s); }
   function frame() {
-    if (liveDirty) { lctx.clearRect(0, 0, W, H); if (cur) drawStroke(lctx, cur); liveDirty = false; }
+    if (liveDirty) { lctx.clearRect(0, 0, W, H); if (trainer) drawGuide(); if (cur) drawStroke(lctx, cur); liveDirty = false; }
     cursorEl.style.transform = `translate(${x}px, ${y}px)`;
     requestAnimationFrame(frame);
   }
@@ -356,7 +369,8 @@ body {
   const pen = () => PENS[penIdx];
   function strokeWidth() { return SIZES[sizeIdx].w * (pen().eraser ? ERASER_SCALE : 1); }
   function beginStroke(px, py) {
-    cur = { color: pen().c, w: strokeWidth(), pts: [[px / H, py / H, performance.now()]] };
+    cur = { color: trainer ? '#3b74ff' : pen().c, w: trainer ? SIZES[1].w : strokeWidth(), pts: [[px / H, py / H, performance.now()]] };
+    if (trainer) trainer.raw = [];
     penDown = true; liveDirty = true; cursorEl.classList.add('down'); toolsEl.classList.add('dim'); hideHint();
   }
   function addPoint(px, py) {
@@ -415,6 +429,7 @@ body {
   }
   function endStroke(trim) {
     if (!cur) return;
+    if (trainer) { trainerStrokeEnd(); cancelStroke(); return; }
     const now = performance.now();
     let pts = (trim ? trimTail(cur.pts, now) : cur.pts).map((q) => [q[0], q[1]]);
     if (trim && settings.tidy) pts = tidyStroke(pts);
@@ -471,13 +486,24 @@ body {
     return { src: 'gyro', h: -yawA, e: pitchA };
   }
   let lastAbs = null;
+  // Recent aim samples. A thumb tap rocks the phone, so a corner is read from the aim just BEFORE the tap.
+  const aimHist = [];
+  function preTapAim() {
+    const now = performance.now(), A = aim();
+    const win = aimHist.filter((q) => q.src === A.src && q.t >= now - 350 && q.t <= now - 40);
+    if (win.length < 4) return A;
+    const med = (arr) => { const v = arr.slice().sort((a, b) => a - b); return v[v.length >> 1]; };
+    return { src: A.src, h: med(win.map((q) => q.h)), e: med(win.map((q) => q.e)) };
+  }
   function absUpdate(now) {
     if (now < freezeUntil) return;
     const A = aim();
     if (A.src !== absCal.src) { lastAbs = { mismatch: true }; return; }
     // Direction signs are already inside the registered corners, so no invert option applies here.
-    const fxv = (A.h - absCal.hL) / (absCal.hR - absCal.hL);
-    const fyv = (A.e - absCal.eT) / (absCal.eB - absCal.eT);
+    const rfx = (A.h - absCal.hL) / (absCal.hR - absCal.hL);
+    const rfy = (A.e - absCal.eT) / (absCal.eB - absCal.eT);
+    if (trainer && penDown) trainer.raw.push([rfx, rfy, now]);
+    const [fxv, fyv] = applyFit(rfx, rfy);
     const nx = fxv * W, ny = fyv * H;
     rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
     lastAbs = { fxv, fyv, edge: nx !== rx || ny !== ry };
@@ -546,6 +572,7 @@ body {
     // Absolute "point at the TV" mode: integrate heading and tilt, then map them to the screen
     // with the TV corners the user registered. Angles keep integrating during the press freeze.
     yawA += dot(w, up) * dt; pitchA += dot(w, rv) * dt;
+    { const A0 = aim(); aimHist.push({ t: now, h: A0.h, e: A0.e, src: A0.src }); if (aimHist.length > 120) aimHist.shift(); }
     if (settings.point === 'abs' && absCal) { absUpdate(now); return; }
     if (now < freezeUntil) return;
 
@@ -584,6 +611,8 @@ body {
     center: ['TV 화면 가운데를 가리키세요', '지난번에 맞춘 TV 크기를 그대로 써요. 가운데를 겨누고 톡 누르세요.'],
   };
   function startCorners(useSaved) {
+    const sp = useSaved ? loadSpan() : null;
+    if (sp && sp.axis) pointAxis = sp.axis;      // fix the grip now so the pre-tap samples use it
     cornerStep = useSaved ? 'center' : 'tl'; showCornerStep();
   }
   function showCornerStep() {
@@ -597,10 +626,11 @@ body {
     const pos = { tl: ['22px', '22px'], br: [`calc(100% - 22px)`, `calc(100% - 22px)`], center: ['50%', '50%'] }[cornerStep];
     t.style.left = pos[0]; t.style.top = pos[1];
     $('#cornerRedo').hidden = cornerStep !== 'center';
+    $('#cornerSkip').hidden = cornerStep !== 'tl';
   }
   function cornerTap() {
     buzz(30);
-    const A = aim();
+    const A = preTapAim();
     if (cornerStep === 'tl') { pointAxis = axisGuess; tlMark = [A.h, A.e, A.src]; cornerStep = 'br'; }
     else if (cornerStep === 'br') {
       if (tlMark[2] !== A.src) { toast('센서 신호가 바뀌었어요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
@@ -610,13 +640,11 @@ body {
       const kx = W / (W - 44), ky = H / (H - 44);
       const cx = tl[0] + sx / 2, cy = tl[1] + sy / 2;
       setCal(cx, cy, sx * kx, sy * ky, A.src); saveSpan({ sx: sx * kx, sy: sy * ky, src: A.src, axis: pointAxis });
-      cornerStep = null; toast('TV 크기를 맞췄어요');
+      cornerStep = null; toast('TV 크기를 맞췄어요'); maybeAutoTrain();
     } else if (cornerStep === 'center') {
       const sp = loadSpan();
       if (!sp || sp.src !== A.src) { cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
-      pointAxis = sp.axis || axisGuess;
-      // The axis just got fixed; re-read the aim on the next event before anchoring.
-      setTimeout(() => { const B = aim(); setCal(B.h, B.e, sp.sx, sp.sy, B.src); }, 60);
+      setCal(A.h, A.e, sp.sx, sp.sy, A.src);
       cornerStep = null; toast('가운데를 맞췄어요');
     }
     showCornerStep();
@@ -625,16 +653,205 @@ body {
     absCal = { hL: cx - sx / 2, hR: cx + sx / 2, eT: cy - sy / 2, eB: cy + sy / 2, src: src || aim().src };
     fx.reset(); fy.reset();
   }
+  // Skip corners: assume a typical living-room view (TV about 34° wide, 19° tall) centred where the phone points now.
+  // The trace calibration then corrects size and tilt from the user's own handwriting.
+  $('#cornerSkip').onclick = (e) => {
+    e.stopPropagation();
+    pointAxis = pointAxis || axisGuess;
+    const A = preTapAim(); setCal(A.h, A.e, 34, -19, A.src);
+    saveSpan({ sx: 34, sy: -19, src: A.src, axis: pointAxis });
+    cornerStep = null; showCornerStep(); toast('기본 크기로 시작해요. 이어서 따라 쓰기로 크기를 맞춰요', 3000);
+    maybeAutoTrain();
+  };
+  function maybeAutoTrain() { if (!fitInfo) setTimeout(() => { if (!trainer && !cornerStep && absCal) startTrainer(); }, 1200); }
   $('#cornerRedo').onclick = () => { cornerStep = 'tl'; absCal = null; pointAxis = null; showCornerStep(); };
 
   // In pointing mode "center" means: I am aiming at the TV's middle right now. Shift the map to match.
   function centerCursor() {
     if (settings.point === 'abs' && absCal) {
       const sx = absCal.hR - absCal.hL, sy = absCal.eB - absCal.eT, A = aim();
-      if (A.src === absCal.src) setCal(A.h, A.e, sx, sy, A.src);
+      if (A.src === absCal.src) { setCal(A.h, A.e, sx, sy, A.src); fit.t = [0, 0]; }
     }
     rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y);
   }
+
+  // ---------- trace calibration (따라 쓰기 보정) ----------
+  // The user traces reference shapes. We pair their raw aim (screen fractions, before correction) with the
+  // reference, fit a 2x2 linear correction around the screen center (speed per axis, axis tilt, shear) by
+  // least squares, and pick the smoothing strength from how much their line shakes. The sums behind the fit
+  // are kept on the phone and decay a little per session, so each round refines the last.
+  let trainer = null;
+  const FIT_KEY = 'airboard.fit';
+  const ident = () => ({ m: [[1, 0], [0, 1]], t: [0, 0] });
+  let fit = ident();
+  function loadFit() {
+    try { const f = JSON.parse(localStorage.getItem(FIT_KEY) || 'null'); if (f && f.m) { fit = { m: f.m, t: [0, 0] }; return f; } } catch (e) {}
+    return null;
+  }
+  let fitInfo = loadFit();
+  function applyFit(fxv, fyv) {
+    if (!settings.useFit) return [fxv, fyv];
+    const u = fxv - 0.5, v = fyv - 0.5;
+    return [0.5 + fit.m[0][0] * u + fit.m[0][1] * v + fit.t[0], 0.5 + fit.m[1][0] * u + fit.m[1][1] * v + fit.t[1]];
+  }
+  const SHAPES = [
+    { key: 'h', name: '가로선', tip: '왼쪽 점에서 오른쪽 점까지 가로선을 따라 그리세요' },
+    { key: 'v', name: '1', tip: '위에서 아래로 숫자 1을 따라 그리세요' },
+    { key: 'o', name: '동그라미', tip: '맨 위 점에서 시작해 시계 방향으로 동그라미를 따라 그리세요' },
+  ];
+  const REPS = 3;
+  function shapePoints(key, n = 48) {
+    // in screen fractions; the circle is round in pixels
+    const pts = [];
+    if (key === 'h') for (let i = 0; i < n; i++) pts.push([0.25 + 0.5 * i / (n - 1), 0.62]);
+    else if (key === 'v') for (let i = 0; i < n; i++) pts.push([0.5, 0.36 + 0.54 * i / (n - 1)]);
+    else { const r = 0.26 * H; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * i / (n - 1); pts.push([0.5 + r * Math.cos(a) / W, 0.63 + r * Math.sin(a) / H]); } }
+    return pts;
+  }
+  function drawGuide() {
+    const sh = SHAPES[trainer.step % SHAPES.length], g = shapePoints(sh.key, 96);
+    lctx.save();
+    lctx.strokeStyle = 'rgba(59,116,255,.22)'; lctx.lineWidth = Math.max(10, 0.03 * H); lctx.lineCap = 'round'; lctx.lineJoin = 'round';
+    lctx.beginPath(); g.forEach((q, i) => (i ? lctx.lineTo(q[0] * W, q[1] * H) : lctx.moveTo(q[0] * W, q[1] * H))); lctx.stroke();
+    lctx.fillStyle = 'rgba(224,69,58,.85)';
+    lctx.beginPath(); lctx.arc(g[0][0] * W, g[0][1] * H, 9, 0, Math.PI * 2); lctx.fill();
+    lctx.fillStyle = 'rgba(42,157,85,.85)';
+    if (sh.key !== 'o') { lctx.beginPath(); lctx.arc(g[g.length - 1][0] * W, g[g.length - 1][1] * H, 9, 0, Math.PI * 2); lctx.fill(); }
+    if (trainer.last) {
+      lctx.strokeStyle = 'rgba(31,36,51,.35)'; lctx.lineWidth = 3;
+      lctx.beginPath(); trainer.last.forEach((q, i) => (i ? lctx.lineTo(q[0] * W, q[1] * H) : lctx.moveTo(q[0] * W, q[1] * H))); lctx.stroke();
+    }
+    lctx.restore();
+  }
+  function resample(pts, n) {
+    const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot((pts[i][0] - pts[i - 1][0]) * W, (pts[i][1] - pts[i - 1][1]) * H));
+    const total = L[L.length - 1]; if (total < 1) return null;
+    const out = []; let j = 0;
+    for (let k = 0; k < n; k++) {
+      const d = total * k / (n - 1);
+      while (j < L.length - 2 && L[j + 1] < d) j++;
+      const seg = L[j + 1] - L[j] || 1, t = (d - L[j]) / seg;
+      out.push([pts[j][0] + (pts[j + 1][0] - pts[j][0]) * t, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * t]);
+    }
+    return out;
+  }
+  const pxErr = (a, b) => Math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H);
+  function matchShape(key, raw) {
+    const N = 48, u = resample(raw, N); if (!u) return null;
+    let best = null;
+    const cand = [];
+    if (key === 'o') {
+      const base = shapePoints('o', N + 1).slice(0, N);   // closed loop without the repeated end point
+      // A circle looks the same rotated, so searching start offsets would hide axis tilt. Keep the instructed start (top dot).
+      for (const dir of [1, -1]) for (const off of [0]) {
+        const tpl = []; for (let i = 0; i < N; i++) tpl.push(base[((off + dir * i) % N + N) % N]);
+        cand.push(tpl);
+      }
+    } else { const t = shapePoints(key, N); cand.push(t, t.slice().reverse()); }
+    // compare after removing the overall offset, so a shifted but well-shaped trace still pairs point to point
+    const mean = (a) => a.reduce((s, q) => [s[0] + q[0] / a.length, s[1] + q[1] / a.length], [0, 0]);
+    const mu = mean(u);
+    for (const tpl of cand) {
+      const mt = mean(tpl); let e = 0;
+      for (let i = 0; i < N; i++) e += pxErr([u[i][0] - mu[0], u[i][1] - mu[1]], [tpl[i][0] - mt[0], tpl[i][1] - mt[1]]);
+      if (!best || e < best.e) best = { e, tpl };
+    }
+    return { u, t: best.tpl };
+  }
+  function shakeOf(raw) {
+    if (raw.length < 9) return 0;
+    let s2 = 0, n = 0;
+    for (let i = 3; i < raw.length - 3; i++) {
+      let ax = 0, ay = 0; for (let j = -3; j <= 3; j++) { ax += raw[i + j][0]; ay += raw[i + j][1]; }
+      s2 += pxErr(raw[i], [ax / 7, ay / 7]) ** 2; n++;
+    }
+    return Math.sqrt(s2 / n);
+  }
+  function startTrainer() {
+    if (mode !== 'air' || settings.point !== 'abs' || !absCal) { toast('먼저 에어펜으로 시작해서 TV 모서리를 맞춰 주세요', 3000); return; }
+    trainer = { step: 0, pairs: [], shakes: [], raw: [], last: null };
+    $('#menu').hidden = true; $('#trainBox').hidden = false; toolsEl.hidden = true; hideHint();
+    showTrainer(); liveDirty = true;
+  }
+  function showTrainer() {
+    const sh = SHAPES[trainer.step % SHAPES.length];
+    $('#trainTitle').textContent = `${sh.tip} (${trainer.step + 1}/${SHAPES.length * REPS})`;
+    $('#trainSub').textContent = '누른 채 폰을 움직여 따라 그리고 손을 떼세요. 빨간 점이 시작이에요.';
+    liveDirty = true;
+  }
+  function trainerStrokeEnd() {
+    const now = performance.now();
+    const raw = trainer.raw.filter((q) => q[2] < now - END_TRIM_MS);
+    const sh = SHAPES[trainer.step % SHAPES.length];
+    if (raw.length < 10) { toast('선이 너무 짧아요. 누른 채로 끝까지 따라 그려 주세요'); return; }
+    const m = matchShape(sh.key, raw);
+    if (!m) { toast('다시 한 번 그려 주세요'); return; }
+    for (let i = 0; i < m.u.length; i++) trainer.pairs.push([m.u[i], m.t[i]]);
+    trainer.shakes.push(shakeOf(raw));
+    trainer.last = raw.map((q) => applyFit(q[0], q[1]));
+    buzz(25);
+    trainer.step++;
+    if (trainer.step >= SHAPES.length * REPS) finishTrainer(); else showTrainer();
+  }
+  function solveFit(S) {
+    // S.xx: 3x3 sums of [u v 1]^T[u v 1]; S.xy: 3x2 sums of [u v 1]^T[tu tv]  (all centered on 0.5)
+    const A = S.xx.map((r) => r.slice());
+    const sol = [];
+    for (let c = 0; c < 2; c++) {
+      const b = S.xy.map((r) => r[c]);
+      const M = A.map((r, i) => [...r, b[i]]);
+      for (let i = 0; i < 3; i++) {
+        let piv = i; for (let k = i + 1; k < 3; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
+        [M[i], M[piv]] = [M[piv], M[i]];
+        if (Math.abs(M[i][i]) < 1e-9) return null;
+        for (let k = 0; k < 3; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 4; j++) M[k][j] -= f * M[i][j]; }
+      }
+      sol.push([M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]]);
+    }
+    return sol;   // sol[c] = [a, b, offset] for output c
+  }
+  function finishTrainer() {
+    roundPairs = trainer.pairs.slice();
+    const prev = (() => { try { return JSON.parse(localStorage.getItem(FIT_KEY) || 'null'); } catch (e) { return null; } })();
+    // Previous rounds count a bit less each time, so the fit follows how the user writes now.
+    const S = { xx: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], xy: [[0, 0], [0, 0], [0, 0]], n: 0 };
+    if (prev && prev.S) { const k = 0.6; S.xx = prev.S.xx.map((r) => r.map((v) => v * k)); S.xy = prev.S.xy.map((r) => r.map((v) => v * k)); S.n = prev.S.n * k; }
+    // Ridge toward "no correction" so a lopsided round can't make the pen wild.
+    const lam = 0.02 * (trainer.pairs.length + S.n) * 0.05;
+    S.xx[0][0] += lam; S.xx[1][1] += lam; S.xy[0][0] += lam; S.xy[1][1] += lam;
+    let before = 0, after = 0;
+    for (const [u, t] of trainer.pairs) {
+      const a = [u[0] - 0.5, u[1] - 0.5, 1], b = [t[0] - 0.5, t[1] - 0.5];
+      for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) S.xx[i][j] += a[i] * a[j]; for (let c = 0; c < 2; c++) S.xy[i][c] += a[i] * b[c]; }
+      S.n++;
+    }
+    const sol = solveFit(S);
+    const shake = trainer.shakes.reduce((a, b) => a + b, 0) / trainer.shakes.length;
+    trainer = null; $('#trainBox').hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } liveDirty = true;
+    if (!sol) { toast('보정 값을 계산하지 못했어요. 한 번 더 해 주세요', 3500); return; }
+    const m = [[sol[0][0], sol[0][1]], [sol[1][0], sol[1][1]]];
+    const det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    if (!(det > 0.15 && det < 6)) { toast('따라 그린 선이 정답과 너무 달라 보정을 저장하지 않았어요. 다시 해 주세요', 4000); return; }
+    // error before / after, measured on this round's own pairs (offset removed: re-centering handles offset)
+    const newFit = { m, t: [sol[0][2], sol[1][2]] };
+    const errOf = (F) => {
+      let e = 0, n = 0;
+      for (const [u, t] of roundPairs) { const uu = u[0] - 0.5, vv = u[1] - 0.5; const p = [0.5 + F.m[0][0] * uu + F.m[0][1] * vv + F.t[0], 0.5 + F.m[1][0] * uu + F.m[1][1] * vv + F.t[1]]; e += pxErr(p, t); n++; }
+      return e / n;
+    };
+    before = errOf(fit.m ? { m: fit.m, t: [0, 0] } : ident()); after = errOf(newFit);
+    fit = { m, t: newFit.t };   // offset is used for this session only; double-tap re-centering resets it
+    settings.useFit = true;
+    // Shake decides smoothing: steadier hands get a livelier pen.
+    settings.smooth = shake < 1.2 ? 2 : shake < 2.5 ? 3 : 4; applySmooth();
+    saveSettings();
+    fitInfo = { m, S, rounds: ((prev && prev.rounds) || 0) + 1, shake, before, after, at: Date.now() };
+    try { localStorage.setItem(FIT_KEY, JSON.stringify(fitInfo)); } catch (e) {}
+    const sx = Math.hypot(m[0][0], m[1][0]), sy = Math.hypot(m[0][1], m[1][1]), rot = Math.atan2(m[1][0], m[0][0]) * R2D;
+    toast(`보정 완료 (${fitInfo.rounds}번째). 정답과 평균 차이 ${before.toFixed(0)}px → ${after.toFixed(0)}px. 가로 ${sx.toFixed(2)}배, 세로 ${sy.toFixed(2)}배, 기울기 ${rot.toFixed(1)}°, 떨림 보정 ${SMOOTH_LABEL[settings.smooth]}`, 7000);
+    showHint();
+  }
+  let roundPairs = [];
 
   // ---------- 3. touch: draw + gestures ----------
   const stage = $('#stage');
@@ -809,7 +1026,8 @@ body {
   function paintMenu() {
     $('#sens').value = settings.sens; $('#sensVal').textContent = settings.sens + '°';
     $('#smooth').value = settings.smooth; $('#smoothVal').textContent = SMOOTH_LABEL[settings.smooth];
-    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag']) $('#' + k).checked = !!settings[k];
+    $('#fitText').textContent = fitInfo ? `따라 쓰기 보정 ${fitInfo.rounds}번 함 · 최근 평균 차이 ${Math.round(fitInfo.before)}px → ${Math.round(fitInfo.after)}px` : '아직 따라 쓰기 보정을 하지 않았어요.';
+    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag', 'useFit']) $('#' + k).checked = !!settings[k];
     $('#ptAbs').classList.toggle('on', settings.point === 'abs'); $('#ptRel').classList.toggle('on', settings.point !== 'abs');
     $('#modeAir').classList.toggle('on', mode === 'air'); $('#modeFinger').classList.toggle('on', mode === 'finger');
     const bmag = Math.hypot(...bias);
@@ -835,7 +1053,11 @@ body {
   $('#mCorners').onclick = () => { $('#menu').hidden = true; if (mode === 'air') { settings.point = 'abs'; saveSettings(); absCal = null; pointAxis = null; startCorners(false); } };
   $('#mCalib').onclick = () => { $('#menu').hidden = true; if (mode === 'air') startCalib(); };
   $('#mReset').onclick = () => { Object.assign(settings, DEFAULTS); applySmooth(); saveSettings(); paintMenu(); toast('추천 설정으로 되돌렸어요'); };
-  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
+  $('#mTrain').onclick = startTrainer;
+  $('#mFitReset').onclick = () => { try { localStorage.removeItem(FIT_KEY); } catch (e) {} fit = ident(); fitInfo = null; paintMenu(); toast('따라 쓰기 기록을 지웠어요'); };
+  $('#trainSkip').onclick = () => { if (!trainer) return; trainer.step++; if (trainer.step >= SHAPES.length * REPS) finishTrainer(); else showTrainer(); };
+  $('#trainStop').onclick = () => { if (!trainer) return; if (trainer.pairs.length >= 48 * 3) finishTrainer(); else { trainer = null; $('#trainBox').hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } liveDirty = true; toast('따라 쓰기 보정을 그만했어요'); showHint(); } };
+  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag', 'useFit']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
   $('#modeAir').onclick = () => { startAir(); paintMenu(); };
   $('#modeFinger').onclick = () => { setMode('finger'); paintMenu(); };
 
@@ -935,7 +1157,7 @@ body {
     rates = { m: (motionSeen - lastCounts.m) / dt, mv: (motionValid - lastCounts.mv) / dt, o: (oriCount - lastCounts.o) / dt };
     lastCounts = { m: motionSeen, mv: motionValid, o: oriCount, t: now };
     const el = $('#diagPanel');
-    el.hidden = !settings.diag || !mode;
+    el.hidden = !settings.diag || !mode || !!trainer;
     if (el.hidden) return;
     const f = (v, n = 1) => (v == null || isNaN(v) ? '-' : Number(v).toFixed(n));
     const A = aim();
@@ -945,6 +1167,7 @@ body {
       `신호/초 움직임 ${f(rates.m, 0)} (유효 ${f(rates.mv, 0)}) · 방향 ${f(rates.o, 0)}`,
       `방향 α${f(ori && ori.a)} β${f(ori && ori.b)} γ${f(ori && ori.g)}  축 ${(pointAxis || axisGuess)[1] ? '윗면' : '뒷면'}${pointAxis ? '' : '(추정)'}`,
       `조준 가로 ${f(A.h)}° 세로 ${f(A.e)}° [${A.src === 'ori' ? '방향값' : '자이로'}]  영점 ${bias.map((b) => f(b, 2)).join(',')}`,
+      `따라쓰기 ${settings.useFit && fitInfo ? `가로×${Math.hypot(fit.m[0][0], fit.m[1][0]).toFixed(2)} 세로×${Math.hypot(fit.m[0][1], fit.m[1][1]).toFixed(2)} 기울기 ${(Math.atan2(fit.m[1][0], fit.m[0][0]) * R2D).toFixed(1)}°` : '없음'}${trainer ? `  진행 ${trainer.step}/${SHAPES.length * REPS}` : ''}`,
       absCal ? `TV 범위 가로 ${f(absCal.hL)}~${f(absCal.hR)} 세로 ${f(absCal.eT)}~${f(absCal.eB)} [${absCal.src === 'ori' ? '방향값' : '자이로'}]` : 'TV 범위 없음',
       `커서 ${f(x, 0)},${f(y, 0)} / ${W}x${H}${lastAbs && lastAbs.edge ? '  화면 밖!' : ''}${lastAbs && lastAbs.mismatch ? '  신호 종류 바뀜!' : ''}`,
       `누름 ${penDown ? '예' : '아니오'} · 지금 획 ${cur ? cur.pts.length : 0}점 · 저장된 획 ${strokes.length} · 끝 닿음 ${edgeCount}회`,
@@ -956,7 +1179,7 @@ body {
   resize(); requestAnimationFrame(frame);
   window.airboard = {
     strokes, get cursor() { return { x, y }; }, get mode() { return mode; },
-    get pen() { return { pen: PENS[penIdx].name, size: SIZES[sizeIdx].name }; }, get bias() { return bias.slice(); },
+    get pen() { return { pen: PENS[penIdx].name, size: SIZES[sizeIdx].name }; }, get bias() { return bias.slice(); }, get absCal() { return absCal; }, get fit() { return fit; }, get trainStep() { return trainer ? trainer.step : null; },
   };
 })();
 </script>
