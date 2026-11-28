@@ -179,14 +179,15 @@ body {
     <p>폰을 리모컨처럼 세로로 쥐고 TV를 가리키며 움직이면 흰 화면에 그려져요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
     <ol>
       <li>폰에서 <b>스마트 뷰</b>를 켜고 TV를 고르세요.</li>
-      <li><b>에어펜으로 시작</b>을 누르면 TV에 가로 화이트보드가 꽉 차게 나와요. 폰은 세로로 편하게 쥐면 돼요.</li>
+      <li><b>에어펜으로 시작</b>을 누르고 폰을 TV 쪽으로 2초간 가만히 들고 있으세요. 센서 영점을 맞춰요.</li>
+      <li>TV에 빨간 점이 나오면 폰으로 그 점을 겨누고 톡. 왼쪽 위, 오른쪽 아래 두 번이면 TV 크기와 위치가 맞춰져요.</li>
       <li>엄지로 화면 아무 데나 <b>누르고 있는 동안만</b> 그려져요. 폰 화면은 안 봐도 돼요.</li>
     </ol>
     <div class="gest">
       <b>좌우로 쓸기</b><span>펜 색 바꾸기 (지우개 포함)</span>
       <b>위로 쓸기</b><span>방금 그린 획 지우기</span>
       <b>아래로 쓸기</b><span>펜 굵기 바꾸기</span>
-      <b>두 번 톡톡</b><span>커서를 가운데로</span>
+      <b>두 번 톡톡</b><span>TV 가운데를 가리킨 채로 하면 커서가 다시 맞춰져요</span>
       <b>화면 끝 버튼</b><span>색, 굵기, 되돌리기, 가운데로, 모두 지우기, 설정. 맨 위 손잡이로 옮기고 −/+로 크기 조절</span>
     </div>
     <div class="warn" id="frameWarn" hidden>지금은 Claude 미리보기 화면 안에서 열려 있어요. 여기서는 폰 움직임 센서가 막혀 있어서 에어펜이 동작하지 않고, 손가락으로 화면에 대고 그리기만 돼요. 에어펜은 일반 https 주소로 열어야 해요.</div>
@@ -216,13 +217,32 @@ body {
       <label class="check"><input type="checkbox" id="invX"> 좌우 방향 반대로</label>
       <label class="check"><input type="checkbox" id="invY"> 위아래 방향 반대로</label>
     </div>
+    <div class="row"><span class="lbl">커서 방식</span><div class="seg"><button id="ptAbs">가리키는 곳에 (TV 모서리 맞춤)</button><button id="ptRel">마우스처럼</button></div>
+      <p class="small">"가리키는 곳에"는 폰이 TV의 어디를 가리키는지에 커서가 맞춰져요. 감도와 가속은 "마우스처럼"에만 쓰여요.</p></div>
+    <div class="btns"><button class="btn ghost" id="mCorners">TV 모서리 다시 맞추기</button></div>
     <div class="row"><span class="lbl">입력 방식</span><div class="seg"><button id="modeAir">에어펜</button><button id="modeFinger">손가락</button></div></div>
     <p class="small" id="calib"></p>
+    <label class="check"><input type="checkbox" id="tidy"> 손 떨림 다듬기 (획을 뗄 때 선을 매끄럽게)</label>
+    <div class="btns"><button class="btn ghost" id="mCalib">센서 영점 다시 맞추기</button><button class="btn ghost" id="mReset">추천 설정으로 되돌리기</button></div>
     <p class="small" id="diag"></p>
     <div class="btns"><button class="btn" id="mClose">닫기</button></div>
   </div>
 </div>
 
+<div class="overlay" id="calibBox" hidden style="background:rgba(255,255,255,.85);pointer-events:none">
+  <div class="card" style="text-align:center;align-items:center">
+    <h2>폰을 가만히 들고 있어 주세요</h2>
+    <p>2초 동안 센서의 영점을 맞춰요. TV를 가리킨 자세 그대로 멈춰 있으면 돼요.</p>
+  </div>
+</div>
+<div id="cornerBox" hidden style="position:fixed;inset:0;z-index:8;pointer-events:none">
+  <div id="cornerTarget" style="position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 6px rgba(224,69,58,.25),0 0 0 14px rgba(224,69,58,.12)"></div>
+  <div class="card" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100% - 140px),30rem);text-align:center;align-items:center">
+    <h2 id="cornerTitle"></h2>
+    <p id="cornerSub"></p>
+    <button class="btn ghost" id="cornerRedo" hidden style="pointer-events:auto;flex:none">TV 모서리 새로 맞추기</button>
+  </div>
+</div>
 <div id="banner" hidden role="status"><span id="bannerText"></span><button id="bannerClose" aria-label="안내 닫기">×</button></div>
 <div id="toast" style="opacity:0"></div>
 
@@ -257,8 +277,15 @@ body {
   const SWIPE_MS = 350;            // must happen this fast after touch-down
   const TAP_MS = 200, TAP_MOVE = 12, DTAP_GAP = 320;
 
-  const settings = { sens: 40, smooth: 2, invX: false, invY: false, accel: true, haptic: true };
-  try { Object.assign(settings, JSON.parse(localStorage.getItem('airboard.settings') || '{}')); } catch (e) {}
+  // v2 defaults are much calmer: real use showed 40° was far too fast for a hand-held phone.
+  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true };
+  const settings = { ...DEFAULTS };
+  try {
+    const saved = JSON.parse(localStorage.getItem('airboard.settings') || '{}');
+    if (saved.v === 2) Object.assign(settings, saved);
+    else for (const k of ['invX', 'invY', 'haptic']) if (k in saved) settings[k] = saved[k];
+    if (!settings.point) settings.point = 'abs';
+  } catch (e) {}
   const saveSettings = () => { try { localStorage.setItem('airboard.settings', JSON.stringify(settings)); } catch (e) {} };
 
   let W = 0, H = 0, DPR = 1;
@@ -354,18 +381,53 @@ body {
     }
     return pts.slice(0, Math.max(cutAt, 1));
   }
+  // Smooth the finished air-pen stroke: resample evenly, then two passes of a 7-point moving average.
+  // Endpoints stay put. Hand tremor (small zig-zags) disappears; the overall shape stays.
+  function tidyStroke(pts) {
+    if (pts.length < 4) return pts;
+    const step = 2 / H, out = [pts[0]];
+    let carry = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      let t = step - carry;
+      while (t <= d) { out.push([a[0] + (b[0] - a[0]) * t / d, a[1] + (b[1] - a[1]) * t / d]); t += step; }
+      carry = d - (t - step);
+    }
+    out.push(pts[pts.length - 1]);
+    let cur2 = out;
+    for (let pass = 0; pass < 2; pass++) {
+      const k = 3, next = cur2.map((p) => p.slice());
+      for (let i = 1; i < cur2.length - 1; i++) {
+        const lo = Math.max(0, i - k), hi = Math.min(cur2.length - 1, i + k);
+        let sx = 0, sy = 0; for (let j = lo; j <= hi; j++) { sx += cur2[j][0]; sy += cur2[j][1]; }
+        next[i] = [sx / (hi - lo + 1), sy / (hi - lo + 1)];
+      }
+      cur2 = next;
+    }
+    return cur2;
+  }
   function endStroke(trim) {
     if (!cur) return;
     const now = performance.now();
-    const pts = trim ? trimTail(cur.pts, now) : cur.pts;
-    const s = { color: cur.color, w: cur.w, pts: pts.map((q) => [q[0], q[1]]) };
+    let pts = (trim ? trimTail(cur.pts, now) : cur.pts).map((q) => [q[0], q[1]]);
+    if (trim && settings.tidy) pts = tidyStroke(pts);
+    const s = { color: cur.color, w: cur.w, pts };
     strokes.push(s); drawStroke(bctx, s);
     cur = null; penDown = false; liveDirty = true; cursorEl.classList.remove('down'); toolsEl.classList.remove('dim');
   }
 
   // ---------- air pen ----------
   let up = [0, 0, 1], gInit = false, rightAxis = 'x', lastT = 0, motionSeen = 0, motionValid = 0, permResult = '-';
-  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0;
+  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0, edgeHit = false;
+  let calib = null;   // {until, sum:[], n} while the start-up zeroing runs
+  let yawA = 0, pitchA = 0, absCal = null, cornerStep = null, tlMark = null;
+  const loadSpan = () => { try { return JSON.parse(localStorage.getItem('airboard.span') || 'null'); } catch (e) { return null; } };
+  const saveSpan = (v) => { try { localStorage.setItem('airboard.span', JSON.stringify(v)); } catch (e) {} };
+  function edgeGlow() {
+    const st = document.getElementById('stage');
+    st.style.boxShadow = 'inset 0 0 0 6px rgba(224,69,58,.55)';
+    setTimeout(() => { st.style.boxShadow = ''; }, 300);
+  }
   const norm = (v) => Math.hypot(v[0], v[1], v[2]);
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const dead = (v) => (Math.abs(v) < DEADZONE ? 0 : v - Math.sign(v) * DEADZONE);
@@ -392,6 +454,11 @@ body {
       }
     }
     const raw = [r.beta || 0, r.gamma || 0, r.alpha || 0];
+    if (calib) {
+      if (norm(raw) < 12) { calib.sum = calib.sum.map((v, i) => v + raw[i]); calib.n++; }
+      if (now >= calib.until) finishCalib();
+      return;
+    }
 
     // 2. Learn gyro bias while the phone rests (not while drawing).
     if (norm(raw) < STILL_RATE && !penDown) {
@@ -413,19 +480,100 @@ body {
 
     const yaw = dead(dot(w, up));    // + = turning left
     const pitch = dead(dot(w, rv));  // + = pointing up
+
+    // Absolute "point at the TV" mode: integrate heading and tilt, then map them to the screen
+    // with the TV corners the user registered. Angles keep integrating during the press freeze.
+    yawA += dot(w, up) * dt; pitchA += dot(w, rv) * dt;
+    if (settings.point === 'abs' && absCal) {
+      if (now < freezeUntil) return;
+      const fxv = (settings.invX ? -1 : 1) * (yawA - absCal.yawL) / (absCal.yawR - absCal.yawL);
+      const fyv = (settings.invY ? -1 : 1) * (pitchA - absCal.pitchT) / (absCal.pitchB - absCal.pitchT);
+      const nx = fxv * W, ny = fyv * H;
+      rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
+      moveCursor(nx !== rx || ny !== ry, now);
+      return;
+    }
     if (now < freezeUntil) return;
 
     // 1. Speed curve: slow, careful moves get finer control; quick sweeps travel farther.
     const speed = Math.hypot(yaw, pitch);
-    const gain = settings.accel ? 0.6 + 0.8 * clamp((speed - 5) / 55, 0, 1) : 1;
+    const gain = settings.accel ? 0.45 + 0.75 * clamp((speed - 3) / 60, 0, 1) : 1;
     const pxPerDeg = (W / settings.sens) * gain;
     // 2. Clamping the raw point at the edge re-anchors it: turn back and the cursor leaves the edge at once.
-    rx = clamp(rx + (settings.invX ? 1 : -1) * yaw * dt * pxPerDeg, 0, W);
-    ry = clamp(ry + (settings.invY ? 1 : -1) * pitch * dt * pxPerDeg, 0, H);
-    x = fx.filter(rx, now / 1000); y = fy.filter(ry, now / 1000);
-    if (penDown) addPoint(x, y);
+    const nx = rx + (settings.invX ? 1 : -1) * yaw * dt * pxPerDeg;
+    const ny = ry + (settings.invY ? 1 : -1) * pitch * dt * pxPerDeg;
+    rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
+    moveCursor(nx !== rx || ny !== ry, now);
   }
-  function centerCursor() { rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y); }
+  function moveCursor(atEdge, now) {
+    x = fx.filter(rx, now / 1000); y = fy.filter(ry, now / 1000);
+    // While drawing, don't scrub ink along the screen edge; tell the hand once with a buzz and an edge glow.
+    if (penDown) {
+      if (atEdge) { if (!edgeHit) { edgeHit = true; buzz(40); edgeGlow(); } }
+      else { edgeHit = false; addPoint(x, y); }
+    }
+  }
+  function startCalib() {
+    calib = { until: performance.now() + 1800, sum: [0, 0, 0], n: 0 };
+    $('#calibBox').hidden = false;
+  }
+  function finishCalib() {
+    const c = calib; calib = null; $('#calibBox').hidden = true;
+    if (c && c.n > 20) { bias = c.sum.map((v) => clamp(v / c.n, -BIAS_MAX, BIAS_MAX)); biasLearned = performance.now(); }
+    centerCursor(); fx.reset(x); fy.reset(y); buzz(30);
+    if (settings.point === 'abs') startCorners(!!loadSpan()); else showHint();
+  }
+  // ---- TV corner registration ----
+  const CORNER_TEXT = {
+    tl: ['TV 화면 왼쪽 위 모서리를 가리키세요', '빨간 점을 폰으로 겨눈 채 화면을 톡 누르세요. (1/2)'],
+    br: ['이번엔 오른쪽 아래 모서리를 가리키세요', '빨간 점을 겨누고 화면을 톡 누르세요. (2/2)'],
+    center: ['TV 화면 가운데를 가리키세요', '지난번에 맞춘 TV 크기를 그대로 써요. 가운데를 겨누고 톡 누르세요.'],
+  };
+  function startCorners(useSaved) {
+    cornerStep = useSaved ? 'center' : 'tl'; showCornerStep();
+  }
+  function showCornerStep() {
+    const box = $('#cornerBox'), t = $('#cornerTarget');
+    // Keep the tool strip out of the way while aiming at the corners.
+    if (!cornerStep) { box.hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } showHint(); return; }
+    hideHint(); toolsEl.hidden = true;
+    box.hidden = false;
+    $('#cornerTitle').textContent = CORNER_TEXT[cornerStep][0];
+    $('#cornerSub').textContent = CORNER_TEXT[cornerStep][1];
+    const pos = { tl: ['22px', '22px'], br: [`calc(100% - 22px)`, `calc(100% - 22px)`], center: ['50%', '50%'] }[cornerStep];
+    t.style.left = pos[0]; t.style.top = pos[1];
+    $('#cornerRedo').hidden = cornerStep !== 'center';
+  }
+  function cornerTap() {
+    buzz(30);
+    if (cornerStep === 'tl') { tlMark = [yawA, pitchA]; cornerStep = 'br'; }
+    else if (cornerStep === 'br') {
+      const tl = tlMark, sx = yawA - tl[0], sy = pitchA - tl[1];
+      if (Math.abs(sx) < 4 || Math.abs(sy) < 2) { toast('두 모서리가 너무 가까워요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; showCornerStep(); return; }
+      // The tap itself sits 22px inside each corner; stretch the span so the edges land on the screen edges.
+      const kx = W / (W - 44), ky = H / (H - 44);
+      const cx = tl[0] + sx / 2, cy = tl[1] + sy / 2;
+      setCal(cx, cy, sx * kx, sy * ky); saveSpan({ sx: sx * kx, sy: sy * ky });
+      cornerStep = null; toast('TV 크기를 맞췄어요');
+    } else if (cornerStep === 'center') {
+      const sp = loadSpan(); setCal(yawA, pitchA, sp.sx, sp.sy); cornerStep = null; toast('가운데를 맞췄어요');
+    }
+    showCornerStep();
+  }
+  function setCal(cx, cy, sx, sy) {
+    absCal = { yawL: cx - sx / 2, yawR: cx + sx / 2, pitchT: cy - sy / 2, pitchB: cy + sy / 2 };
+    fx.reset(); fy.reset();
+  }
+  $('#cornerRedo').onclick = () => { cornerStep = 'tl'; absCal = null; showCornerStep(); };
+
+  // In pointing mode "center" means: I am aiming at the TV's middle right now. Shift the map to match.
+  function centerCursor() {
+    if (settings.point === 'abs' && absCal) {
+      const sx = absCal.yawR - absCal.yawL, sy = absCal.pitchB - absCal.pitchT;
+      setCal(yawA, pitchA, sx, sy);
+    }
+    rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y);
+  }
 
   // ---------- 3. touch: draw + gestures ----------
   const stage = $('#stage');
@@ -442,6 +590,7 @@ body {
 
   stage.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (cornerStep) { if (!e.isPrimary) return; cornerTap(); return; }
     try { stage.setPointerCapture(e.pointerId); } catch (_) {}
     const now = performance.now();
     active.set(e.pointerId, { x0: e.clientX, y0: e.clientY, t0: now, x: e.clientX, y: e.clientY });
@@ -599,7 +748,8 @@ body {
   function paintMenu() {
     $('#sens').value = settings.sens; $('#sensVal').textContent = settings.sens + '°';
     $('#smooth').value = settings.smooth; $('#smoothVal').textContent = SMOOTH_LABEL[settings.smooth];
-    for (const k of ['invX', 'invY', 'accel', 'haptic']) $('#' + k).checked = !!settings[k];
+    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy']) $('#' + k).checked = !!settings[k];
+    $('#ptAbs').classList.toggle('on', settings.point === 'abs'); $('#ptRel').classList.toggle('on', settings.point !== 'abs');
     $('#modeAir').classList.toggle('on', mode === 'air'); $('#modeFinger').classList.toggle('on', mode === 'finger');
     const bmag = Math.hypot(...bias);
     $('#diag').textContent = `센서 상태: 받은 신호 ${motionSeen}개, 유효 ${motionValid}개 · 권한 ${permResult} · 미리보기 안 ${inFrame ? '예' : '아니오'} · https ${window.isSecureContext ? '예' : '아니오'}`;
@@ -619,7 +769,12 @@ body {
   };
   $('#sens').oninput = (e) => { settings.sens = +e.target.value; saveSettings(); paintMenu(); };
   $('#smooth').oninput = (e) => { settings.smooth = +e.target.value; applySmooth(); saveSettings(); paintMenu(); };
-  for (const k of ['invX', 'invY', 'accel', 'haptic']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
+  $('#ptAbs').onclick = () => { settings.point = 'abs'; saveSettings(); paintMenu(); if (!absCal && mode === 'air') { $('#menu').hidden = true; startCorners(!!loadSpan()); } };
+  $('#ptRel').onclick = () => { settings.point = 'rel'; saveSettings(); paintMenu(); };
+  $('#mCorners').onclick = () => { $('#menu').hidden = true; if (mode === 'air') { settings.point = 'abs'; saveSettings(); absCal = null; startCorners(false); } };
+  $('#mCalib').onclick = () => { $('#menu').hidden = true; if (mode === 'air') startCalib(); };
+  $('#mReset').onclick = () => { Object.assign(settings, DEFAULTS); applySmooth(); saveSettings(); paintMenu(); toast('추천 설정으로 되돌렸어요'); };
+  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
   $('#modeAir').onclick = () => { startAir(); paintMenu(); };
   $('#modeFinger').onclick = () => { setMode('finger'); paintMenu(); };
 
@@ -636,7 +791,7 @@ body {
     if (mode === 'air') {
       const f = document.createElement('span'); f.className = 'full'; f.textContent = '화면을 누르고 있는 동안 그려져요'; hint.append(f);
       add('좌우로 쓸기', '펜 색 · 지우개'); add('위로 쓸기', '되돌리기'); add('아래로 쓸기', '굵기');
-      add('두 번 톡톡', '커서 가운데로');
+      add('두 번 톡톡', settings.point === 'abs' ? 'TV 가운데를 가리키고 하면 커서 다시 맞춤' : '커서 가운데로');
     } else {
       const f = document.createElement('span'); f.className = 'full'; f.textContent = '손가락으로 화면에 그려 보세요'; hint.append(f);
     }
@@ -698,7 +853,7 @@ body {
     Promise.race([ask, timeout]).then((res) => {
       permResult = res;
       if (res !== 'granted') { fallback(inFrame ? 'frame' : res === 'denied' ? 'denied' : 'silent'); return; }
-      enterBoard(); setMode('air'); centerCursor();
+      enterBoard(); setMode('air'); centerCursor(); startCalib();
       window.addEventListener('devicemotion', onMotion);
       const valid = motionValid;
       setTimeout(() => {
