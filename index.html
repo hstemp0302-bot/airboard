@@ -92,6 +92,11 @@ body {
 }
 #banner span { flex: 1; min-width: 0; }
 #banner button { border: 0; background: transparent; color: inherit; font: 600 18px/1 var(--font); width: 32px; height: 32px; cursor: pointer; flex: none; }
+#diagPanel {
+  position: fixed; z-index: 7; left: calc(8px + env(safe-area-inset-left, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  background: rgba(31,36,51,.82); color: #e8ecf5; border-radius: 8px; padding: 6px 9px; pointer-events: none;
+  font: 11px/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre; max-width: calc(100% - 16px); overflow: hidden;
+}
 #toast {
   position: fixed; z-index: 40; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   background: var(--ink); color: var(--ink-fg); padding: 10px 16px; border-radius: 10px; font-size: 14px;
@@ -175,7 +180,7 @@ body {
 
 <div class="overlay" id="start">
   <div class="card">
-    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 6 · TV 모서리 맞춤</span></h1>
+    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 7 · 진단 표시</span></h1>
     <p>폰을 리모컨처럼 세로로 쥐고 TV를 가리키며 움직이면 흰 화면에 그려져요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
     <ol>
       <li>폰에서 <b>스마트 뷰</b>를 켜고 TV를 고르세요.</li>
@@ -222,6 +227,7 @@ body {
     <div class="btns"><button class="btn ghost" id="mCorners">TV 모서리 다시 맞추기</button></div>
     <div class="row"><span class="lbl">입력 방식</span><div class="seg"><button id="modeAir">에어펜</button><button id="modeFinger">손가락</button></div></div>
     <p class="small" id="calib"></p>
+    <label class="check"><input type="checkbox" id="diag"> 진단 표시 (화면 왼쪽 아래에 센서 값)</label>
     <label class="check"><input type="checkbox" id="tidy"> 손 떨림 다듬기 (획을 뗄 때 선을 매끄럽게)</label>
     <div class="btns"><button class="btn ghost" id="mCalib">센서 영점 다시 맞추기</button><button class="btn ghost" id="mReset">추천 설정으로 되돌리기</button></div>
     <p class="small" id="diag"></p>
@@ -244,6 +250,7 @@ body {
   </div>
 </div>
 <div id="banner" hidden role="status"><span id="bannerText"></span><button id="bannerClose" aria-label="안내 닫기">×</button></div>
+<div id="diagPanel" hidden></div>
 <div id="toast" style="opacity:0"></div>
 
 <script>
@@ -278,7 +285,7 @@ body {
   const TAP_MS = 200, TAP_MOVE = 12, DTAP_GAP = 320;
 
   // v2 defaults are much calmer: real use showed 40° was far too fast for a hand-held phone.
-  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true };
+  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true, diag: true };
   const settings = { ...DEFAULTS };
   try {
     const saved = JSON.parse(localStorage.getItem('airboard.settings') || '{}');
@@ -418,9 +425,64 @@ body {
 
   // ---------- air pen ----------
   let up = [0, 0, 1], gInit = false, rightAxis = 'x', lastT = 0, motionSeen = 0, motionValid = 0, permResult = '-';
-  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0, edgeHit = false;
+  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0, edgeHit = false, edgeCount = 0;
   let calib = null;   // {until, sum:[], n} while the start-up zeroing runs
   let yawA = 0, pitchA = 0, absCal = null, cornerStep = null, tlMark = null;
+
+  // ---- Aim source ----
+  // Preferred: the browser's own fused orientation ('deviceorientation': on Android Chrome this is the
+  // game rotation vector, gyro + accelerometer, tilt held level by gravity). We turn alpha/beta/gamma into a
+  // rotation matrix (W3C Z-X'-Y'' order) and take the direction the phone points. Using the matrix,
+  // not the raw angles, avoids gimbal-lock jumps when the phone is held upright.
+  // Fallback: our own gyro integration (yawA / pitchA) when no orientation events arrive.
+  let ori = null, oriCount = 0, aimO = null, hdgPrev = null, hdgUnw = 0, pointAxis = null, axisGuess = [0, 0, -1];
+  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  function rotM(a, b, g) {
+    a *= D2R; b *= D2R; g *= D2R;
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+    return [
+      [ca * cg - sa * sb * sg, -cb * sa, cg * sa * sb + ca * sg],
+      [cg * sa + ca * sb * sg, ca * cb, sa * sg - ca * cg * sb],
+      [-cb * sg, sb, cb * cg],
+    ];
+  }
+  const mulM = (R, v) => R.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+  function onOrientation(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    oriCount++;
+    const R = rotM(e.alpha, e.beta, e.gamma);
+    if (!pointAxis) {   // before the corners are set, guess the grip: top edge or back of the phone, whichever is more level
+      const top = mulM(R, [0, 1, 0]), back = mulM(R, [0, 0, -1]);
+      axisGuess = Math.abs(top[2]) < Math.abs(back[2]) - 0.1 ? [0, 1, 0] : Math.abs(back[2]) < Math.abs(top[2]) - 0.1 ? [0, 0, -1] : axisGuess;
+    }
+    const pv = mulM(R, pointAxis || axisGuess);
+    const h = Math.atan2(pv[0], pv[1]) * R2D;          // heading, grows when turning right
+    const el = Math.asin(clamp(pv[2], -1, 1)) * R2D;    // elevation, grows when pointing up
+    if (hdgPrev !== null) { let d = h - hdgPrev; if (d > 180) d -= 360; if (d < -180) d += 360; hdgUnw += d; } else hdgUnw = h;
+    hdgPrev = h;
+    ori = { a: e.alpha, b: e.beta, g: e.gamma, t: performance.now() };
+    aimO = [hdgUnw, el];
+    const now = performance.now();
+    if (!calib && settings.point === 'abs' && absCal && absCal.src === 'ori') absUpdate(now);
+  }
+  window.addEventListener('deviceorientation', onOrientation);
+  function aim() {
+    if (aimO && ori && performance.now() - ori.t < 600) return { src: 'ori', h: aimO[0], e: aimO[1] };
+    return { src: 'gyro', h: -yawA, e: pitchA };
+  }
+  let lastAbs = null;
+  function absUpdate(now) {
+    if (now < freezeUntil) return;
+    const A = aim();
+    if (A.src !== absCal.src) { lastAbs = { mismatch: true }; return; }
+    // Direction signs are already inside the registered corners, so no invert option applies here.
+    const fxv = (A.h - absCal.hL) / (absCal.hR - absCal.hL);
+    const fyv = (A.e - absCal.eT) / (absCal.eB - absCal.eT);
+    const nx = fxv * W, ny = fyv * H;
+    rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
+    lastAbs = { fxv, fyv, edge: nx !== rx || ny !== ry };
+    moveCursor(lastAbs.edge, now);
+  }
   const loadSpan = () => { try { return JSON.parse(localStorage.getItem('airboard.span') || 'null'); } catch (e) { return null; } };
   const saveSpan = (v) => { try { localStorage.setItem('airboard.span', JSON.stringify(v)); } catch (e) {} };
   function edgeGlow() {
@@ -484,15 +546,7 @@ body {
     // Absolute "point at the TV" mode: integrate heading and tilt, then map them to the screen
     // with the TV corners the user registered. Angles keep integrating during the press freeze.
     yawA += dot(w, up) * dt; pitchA += dot(w, rv) * dt;
-    if (settings.point === 'abs' && absCal) {
-      if (now < freezeUntil) return;
-      const fxv = (settings.invX ? -1 : 1) * (yawA - absCal.yawL) / (absCal.yawR - absCal.yawL);
-      const fyv = (settings.invY ? -1 : 1) * (pitchA - absCal.pitchT) / (absCal.pitchB - absCal.pitchT);
-      const nx = fxv * W, ny = fyv * H;
-      rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
-      moveCursor(nx !== rx || ny !== ry, now);
-      return;
-    }
+    if (settings.point === 'abs' && absCal) { absUpdate(now); return; }
     if (now < freezeUntil) return;
 
     // 1. Speed curve: slow, careful moves get finer control; quick sweeps travel farther.
@@ -509,7 +563,7 @@ body {
     x = fx.filter(rx, now / 1000); y = fy.filter(ry, now / 1000);
     // While drawing, don't scrub ink along the screen edge; tell the hand once with a buzz and an edge glow.
     if (penDown) {
-      if (atEdge) { if (!edgeHit) { edgeHit = true; buzz(40); edgeGlow(); } }
+      if (atEdge) { if (!edgeHit) { edgeHit = true; edgeCount++; buzz(40); edgeGlow(); toast('커서가 TV 화면 밖을 가리켜요. TV 가운데를 가리키고 두 번 톡 하면 다시 맞춰져요', 3000); } }
       else { edgeHit = false; addPoint(x, y); }
     }
   }
@@ -546,31 +600,38 @@ body {
   }
   function cornerTap() {
     buzz(30);
-    if (cornerStep === 'tl') { tlMark = [yawA, pitchA]; cornerStep = 'br'; }
+    const A = aim();
+    if (cornerStep === 'tl') { pointAxis = axisGuess; tlMark = [A.h, A.e, A.src]; cornerStep = 'br'; }
     else if (cornerStep === 'br') {
-      const tl = tlMark, sx = yawA - tl[0], sy = pitchA - tl[1];
-      if (Math.abs(sx) < 4 || Math.abs(sy) < 2) { toast('두 모서리가 너무 가까워요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; showCornerStep(); return; }
+      if (tlMark[2] !== A.src) { toast('센서 신호가 바뀌었어요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
+      const tl = tlMark, sx = A.h - tl[0], sy = A.e - tl[1];
+      if (Math.abs(sx) < 4 || Math.abs(sy) < 2) { toast('두 모서리가 너무 가까워요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
       // The tap itself sits 22px inside each corner; stretch the span so the edges land on the screen edges.
       const kx = W / (W - 44), ky = H / (H - 44);
       const cx = tl[0] + sx / 2, cy = tl[1] + sy / 2;
-      setCal(cx, cy, sx * kx, sy * ky); saveSpan({ sx: sx * kx, sy: sy * ky });
+      setCal(cx, cy, sx * kx, sy * ky, A.src); saveSpan({ sx: sx * kx, sy: sy * ky, src: A.src, axis: pointAxis });
       cornerStep = null; toast('TV 크기를 맞췄어요');
     } else if (cornerStep === 'center') {
-      const sp = loadSpan(); setCal(yawA, pitchA, sp.sx, sp.sy); cornerStep = null; toast('가운데를 맞췄어요');
+      const sp = loadSpan();
+      if (!sp || sp.src !== A.src) { cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
+      pointAxis = sp.axis || axisGuess;
+      // The axis just got fixed; re-read the aim on the next event before anchoring.
+      setTimeout(() => { const B = aim(); setCal(B.h, B.e, sp.sx, sp.sy, B.src); }, 60);
+      cornerStep = null; toast('가운데를 맞췄어요');
     }
     showCornerStep();
   }
-  function setCal(cx, cy, sx, sy) {
-    absCal = { yawL: cx - sx / 2, yawR: cx + sx / 2, pitchT: cy - sy / 2, pitchB: cy + sy / 2 };
+  function setCal(cx, cy, sx, sy, src) {
+    absCal = { hL: cx - sx / 2, hR: cx + sx / 2, eT: cy - sy / 2, eB: cy + sy / 2, src: src || aim().src };
     fx.reset(); fy.reset();
   }
-  $('#cornerRedo').onclick = () => { cornerStep = 'tl'; absCal = null; showCornerStep(); };
+  $('#cornerRedo').onclick = () => { cornerStep = 'tl'; absCal = null; pointAxis = null; showCornerStep(); };
 
   // In pointing mode "center" means: I am aiming at the TV's middle right now. Shift the map to match.
   function centerCursor() {
     if (settings.point === 'abs' && absCal) {
-      const sx = absCal.yawR - absCal.yawL, sy = absCal.pitchB - absCal.pitchT;
-      setCal(yawA, pitchA, sx, sy);
+      const sx = absCal.hR - absCal.hL, sy = absCal.eB - absCal.eT, A = aim();
+      if (A.src === absCal.src) setCal(A.h, A.e, sx, sy, A.src);
     }
     rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y);
   }
@@ -748,7 +809,7 @@ body {
   function paintMenu() {
     $('#sens').value = settings.sens; $('#sensVal').textContent = settings.sens + '°';
     $('#smooth').value = settings.smooth; $('#smoothVal').textContent = SMOOTH_LABEL[settings.smooth];
-    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy']) $('#' + k).checked = !!settings[k];
+    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag']) $('#' + k).checked = !!settings[k];
     $('#ptAbs').classList.toggle('on', settings.point === 'abs'); $('#ptRel').classList.toggle('on', settings.point !== 'abs');
     $('#modeAir').classList.toggle('on', mode === 'air'); $('#modeFinger').classList.toggle('on', mode === 'finger');
     const bmag = Math.hypot(...bias);
@@ -771,10 +832,10 @@ body {
   $('#smooth').oninput = (e) => { settings.smooth = +e.target.value; applySmooth(); saveSettings(); paintMenu(); };
   $('#ptAbs').onclick = () => { settings.point = 'abs'; saveSettings(); paintMenu(); if (!absCal && mode === 'air') { $('#menu').hidden = true; startCorners(!!loadSpan()); } };
   $('#ptRel').onclick = () => { settings.point = 'rel'; saveSettings(); paintMenu(); };
-  $('#mCorners').onclick = () => { $('#menu').hidden = true; if (mode === 'air') { settings.point = 'abs'; saveSettings(); absCal = null; startCorners(false); } };
+  $('#mCorners').onclick = () => { $('#menu').hidden = true; if (mode === 'air') { settings.point = 'abs'; saveSettings(); absCal = null; pointAxis = null; startCorners(false); } };
   $('#mCalib').onclick = () => { $('#menu').hidden = true; if (mode === 'air') startCalib(); };
   $('#mReset').onclick = () => { Object.assign(settings, DEFAULTS); applySmooth(); saveSettings(); paintMenu(); toast('추천 설정으로 되돌렸어요'); };
-  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
+  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
   $('#modeAir').onclick = () => { startAir(); paintMenu(); };
   $('#modeFinger').onclick = () => { setMode('finger'); paintMenu(); };
 
@@ -866,6 +927,30 @@ body {
   $('#btnFinger').onclick = () => { goFullscreen(false); enterBoard(); setMode('finger'); };
   if (!window.isSecureContext) $('#secureWarn').hidden = false;
   if (inFrame) $('#frameWarn').hidden = false;
+
+  // ---- on-screen diagnostics: what each stage sees, so a photo of the screen tells us where it stops ----
+  let lastCounts = { m: 0, mv: 0, o: 0, t: performance.now() }, rates = { m: 0, mv: 0, o: 0 };
+  setInterval(() => {
+    const now = performance.now(), dt = (now - lastCounts.t) / 1000;
+    rates = { m: (motionSeen - lastCounts.m) / dt, mv: (motionValid - lastCounts.mv) / dt, o: (oriCount - lastCounts.o) / dt };
+    lastCounts = { m: motionSeen, mv: motionValid, o: oriCount, t: now };
+    const el = $('#diagPanel');
+    el.hidden = !settings.diag || !mode;
+    if (el.hidden) return;
+    const f = (v, n = 1) => (v == null || isNaN(v) ? '-' : Number(v).toFixed(n));
+    const A = aim();
+    const stage = calib ? '영점 맞추는 중' : cornerStep === 'tl' ? '모서리 1/2 (왼쪽 위)' : cornerStep === 'br' ? '모서리 2/2 (오른쪽 아래)' : cornerStep === 'center' ? '가운데 맞추기' : mode === 'finger' ? '손가락 모드' : settings.point === 'abs' ? (absCal ? '가리키기 사용 중' : '모서리 미등록') : '마우스 방식';
+    const lines = [
+      `단계 ${stage}`,
+      `신호/초 움직임 ${f(rates.m, 0)} (유효 ${f(rates.mv, 0)}) · 방향 ${f(rates.o, 0)}`,
+      `방향 α${f(ori && ori.a)} β${f(ori && ori.b)} γ${f(ori && ori.g)}  축 ${(pointAxis || axisGuess)[1] ? '윗면' : '뒷면'}${pointAxis ? '' : '(추정)'}`,
+      `조준 가로 ${f(A.h)}° 세로 ${f(A.e)}° [${A.src === 'ori' ? '방향값' : '자이로'}]  영점 ${bias.map((b) => f(b, 2)).join(',')}`,
+      absCal ? `TV 범위 가로 ${f(absCal.hL)}~${f(absCal.hR)} 세로 ${f(absCal.eT)}~${f(absCal.eB)} [${absCal.src === 'ori' ? '방향값' : '자이로'}]` : 'TV 범위 없음',
+      `커서 ${f(x, 0)},${f(y, 0)} / ${W}x${H}${lastAbs && lastAbs.edge ? '  화면 밖!' : ''}${lastAbs && lastAbs.mismatch ? '  신호 종류 바뀜!' : ''}`,
+      `누름 ${penDown ? '예' : '아니오'} · 지금 획 ${cur ? cur.pts.length : 0}점 · 저장된 획 ${strokes.length} · 끝 닿음 ${edgeCount}회`,
+    ];
+    el.textContent = lines.join('\n');
+  }, 250);
 
   window.addEventListener('resize', () => { resize(); placeTools(); });
   resize(); requestAnimationFrame(frame);
