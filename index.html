@@ -5,201 +5,117 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
 <style>
-/* Layout: the whole screen is a clean white board (it is what the TV shows). No toolbar on the board in air-pen mode;
-   tools sit in a strip on the right edge (can be hidden) and are also reachable by swipes. Single deliberate look: the board stays white. */
+/* 필기 모드: 왼쪽은 줄 공책(TV에 보이는 결과), 오른쪽은 크게 쓰는 칸, 맨 오른쪽은 버튼 띠.
+   보드는 가로로 고정되고 폰은 세로로 쥐므로 맨 오른쪽 띠가 엄지 아래(폰 아래쪽)에 온다. */
 :root {
   --board: #ffffff;
   --ink: #1f2433;
-  --ink-2: #2d3448;
-  --ink-fg: #eef1f8;
-  --muted: #9aa2b5;
+  --line: #dfe4ee;
+  --muted: #8a92a6;
   --accent: #3b74ff;
   --danger: #e0453a;
-  --sheet: #f6f7fa;
-  --sheet-fg: #1f2433;
+  --pad: #f7f9fc;
+  --btn: #1f2433;
+  --btn-fg: #eef1f8;
   --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   color-scheme: light;
 }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
-  margin: 0; background: var(--board); color: var(--sheet-fg); font-family: var(--font);
+  margin: 0; background: var(--board); color: var(--ink); font-family: var(--font);
   overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none;
   overscroll-behavior: none; -webkit-touch-callout: none;
 }
 #stage { position: fixed; inset: 0; background: var(--board); }
 #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
-#cursor {
-  position: fixed; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px;
-  border-radius: 50%; pointer-events: none; z-index: 5;
-  border: 3px solid var(--c, #1d1d1f); box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(0,0,0,.25);
-  background: transparent; transition: width .08s, height .08s, margin .08s;
-}
-#cursor.down { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: var(--c, #1d1d1f); }
-#cursor.eraser { border-style: dashed; }
-#cursor.eraser.down { background: #fff; }
-/* brief preview ring on the TV when pen color or size changes */
-#flash {
-  position: fixed; left: 0; top: 0; z-index: 4; pointer-events: none; border-radius: 50%;
-  background: var(--c, #1d1d1f); opacity: 0; transition: opacity .5s;
-  box-shadow: 0 0 0 3px #fff, 0 0 0 4px rgba(0,0,0,.2);
-}
-#flash.show { opacity: .9; transition: none; }
-#flash.eraser { background: #fff; border: 2px dashed #888; }
-
-#hint {
-  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(86vw, 40rem); color: var(--muted); pointer-events: none; transition: opacity .5s;
-  font-size: clamp(13px, 2.1vw, 19px); line-height: 1.55;
-  display: grid; grid-template-columns: auto 1fr; gap: .35em 1.1em; align-items: baseline;
-}
-#hint b { color: var(--sheet-fg); font-weight: 600; white-space: nowrap; }
-#hint .full { grid-column: 1 / -1; text-align: center; }
-
-/* Tool strip on the board's right edge: with the board locked to landscape and the phone held upright,
-   this edge is the bottom of the phone, right under the thumb. Two columns of large targets. */
 #tools {
-  --s: 1;
-  position: fixed; z-index: 6; left: 0; top: 0;
-  display: grid; grid-template-columns: repeat(var(--cols, 2), calc(48px * var(--s))); gap: calc(6px * var(--s)); padding: calc(8px * var(--s));
-  background: var(--ink); border-radius: 16px; max-height: calc(100% - 16px); overflow-y: auto;
-  transition: opacity .25s;
+  position: fixed; top: 0; right: 0; bottom: 0; width: var(--tw, 76px); z-index: 6;
+  display: flex; flex-direction: column; gap: 6px; padding: 8px 8px 8px 0; box-sizing: border-box;
 }
-#tools.dim { opacity: .2; }
-#tools .sep { grid-column: 1 / -1; height: 1px; background: var(--ink-2); }
-#tools .handle { grid-column: 1 / -1; display: flex; gap: 4px; }
-#tools .handle .tb { flex: 1; height: calc(34px * var(--s)); width: auto; color: var(--muted); }
-#tMove { cursor: grab; touch-action: none; }
-#tMove.dragging { cursor: grabbing; background: var(--ink-2); color: var(--ink-fg); }
-.tb {
-  width: calc(48px * var(--s)); height: calc(48px * var(--s)); border: 0; border-radius: 12px; background: transparent; color: var(--ink-fg);
-  display: grid; place-items: center; cursor: pointer; padding: 0;
+#tools button {
+  flex: 1 1 0; min-height: 0; border: 0; border-radius: 12px; background: var(--btn); color: var(--btn-fg);
+  font: 600 13px/1.15 var(--font); padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  touch-action: manipulation;
 }
-.tb:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tb.on { background: var(--ink-2); }
-.tb.armed { background: var(--danger); }
-.tb .sw { width: calc(28px * var(--s)); height: calc(28px * var(--s)); box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
-.tb.on .sw { box-shadow: 0 0 0 2px var(--ink-2), 0 0 0 4px var(--ink-fg); }
-.tb .dot { border-radius: 50%; background: var(--ink-fg); }
-.tb svg, .ib svg { width: calc(22px * var(--s, 1)); height: calc(22px * var(--s, 1)); stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-#banner {
-  position: fixed; z-index: 7; left: 50%; top: calc(10px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
-  width: min(calc(100% - 32px), 40rem); display: flex; gap: 10px; align-items: flex-start;
-  background: #fff1e6; color: #6b2e00; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5;
-  box-shadow: 0 6px 24px rgba(0,0,0,.15);
-}
-#banner span { flex: 1; min-width: 0; }
-#banner button { border: 0; background: transparent; color: inherit; font: 600 18px/1 var(--font); width: 32px; height: 32px; cursor: pointer; flex: none; }
-#diagPanel {
-  position: fixed; z-index: 7; left: calc(8px + env(safe-area-inset-left, 0px)); bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-  background: rgba(31,36,51,.82); color: #e8ecf5; border-radius: 8px; padding: 6px 9px; pointer-events: none;
-  font: 11px/1.45 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; white-space: pre; max-width: calc(100% - 16px); overflow: hidden;
-}
-#toast {
-  position: fixed; z-index: 40; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
-  background: var(--ink); color: var(--ink-fg); padding: 10px 16px; border-radius: 10px; font-size: 14px;
-  max-width: calc(100% - 32px); text-align: center; transition: opacity .3s; pointer-events: none;
-}
+#tools button .ic { font-size: 20px; line-height: 1; font-weight: 400; }
+#tools button:active { background: var(--accent); }
+#tools button.warn { background: var(--danger); }
+#tools button.on { background: var(--accent); }
 
 .overlay {
-  position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow-y: auto;
-  background: rgba(20, 24, 36, .55);
-  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
-  touch-action: auto;
+  position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  background: rgba(31, 36, 51, .45); padding: 16px; box-sizing: border-box;
 }
 .card {
-  background: var(--sheet); color: var(--sheet-fg); border-radius: 16px; padding: 20px; width: min(100%, 34rem);
-  display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+  background: #fff; border-radius: 16px; padding: 18px 20px; width: min(640px, 100%); max-height: 100%;
+  overflow: auto; box-sizing: border-box; box-shadow: 0 10px 40px rgba(0,0,0,.25); touch-action: pan-y;
+  font-size: 14px; line-height: 1.55;
 }
-.card h1 { margin: 0; font-size: 24px; letter-spacing: -0.01em; }
-.card h2 { margin: 0; font-size: 18px; }
-.card p, .card li { margin: 0; font-size: 14px; line-height: 1.6; color: #444b5c; }
-.card ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
-.btns { display: flex; gap: 8px; flex-wrap: wrap; }
-.btn {
-  flex: 1 1 9rem; min-height: 46px; border: 0; border-radius: 12px; font: 600 15px var(--font); cursor: pointer;
-  background: var(--accent); color: #fff; padding: 0 14px;
+.card h1 { margin: 0 0 6px; font-size: 22px; }
+.card h2 { margin: 0 0 10px; font-size: 18px; }
+.card ol { margin: 8px 0; padding-left: 1.3em; }
+.card li { margin: 3px 0; }
+.btns { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.btn { border: 0; border-radius: 10px; background: var(--ink); color: #fff; font: 600 15px var(--font); padding: 11px 16px; }
+.btn.ghost { background: #eef1f6; color: var(--ink); }
+.warn { background: #fff3e6; color: #8a4b00; border-radius: 10px; padding: 8px 10px; margin-top: 10px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #eef0f4; }
+.row label { flex: 1; }
+.seg { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.seg button { border: 0; border-radius: 8px; background: #eef1f6; color: var(--ink); font: 600 13px var(--font); padding: 6px 9px; }
+.seg button.on { background: var(--ink); color: #fff; }
+.small { color: var(--muted); font-size: 12px; }
+
+#calibBox {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 15;
+  background: var(--ink); color: #fff; border-radius: 14px; padding: 14px 20px; font-size: 17px; text-align: center;
 }
-.btn.ghost { background: transparent; color: var(--sheet-fg); box-shadow: inset 0 0 0 1.5px #c9cede; }
-.btn.danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1.5px var(--danger); }
-.btn.danger.armed { background: var(--danger); color: #fff; }
-.btn:focus-visible, .sw:focus-visible, .seg button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.warn { background: #fff1e6; color: #8a3b00; border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
-.row { display: flex; flex-direction: column; gap: 6px; }
-.row > .lbl, .row label { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
-.row label span { font-weight: 400; color: #5b6275; font-variant-numeric: tabular-nums; }
-.row input[type=range] { width: 100%; accent-color: var(--accent); }
-.check { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.check input { width: 20px; height: 20px; accent-color: var(--accent); }
-.seg { display: flex; gap: 6px; flex-wrap: wrap; }
-.seg button { flex: 1; min-height: 40px; min-width: 3.5rem; border-radius: 10px; border: 0; font: 600 14px var(--font); background: #e6e9f1; color: var(--sheet-fg); cursor: pointer; }
-.seg button.on { background: var(--sheet-fg); color: #fff; }
-.swatches { display: flex; gap: 10px; flex-wrap: wrap; }
-.sw { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--c); cursor: pointer; box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3px #c9cede; }
-.sw.on { box-shadow: 0 0 0 3px var(--sheet), 0 0 0 5px var(--sheet-fg); }
-.sw.eraser { background: #fff; border: 2px dashed #8a93a8; }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
-.cols > * { min-width: 0; }
-@media (max-width: 560px) { .cols { grid-template-columns: 1fr; } }
-.gest { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; line-height: 1.5; color: #444b5c; }
-.gest b { color: var(--sheet-fg); white-space: nowrap; }
-.small { font-size: 12px !important; color: #6b7285 !important; }
-@media (max-height: 560px) {
-  .card { padding: 16px; gap: 10px; }
-  .card h1 { font-size: 20px; }
-  .card p, .card li { font-size: 13px; line-height: 1.5; }
+#toast {
+  position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30; pointer-events: none;
+  background: var(--ink); color: #fff; border-radius: 10px; padding: 8px 14px; font-size: 14px;
+  opacity: 0; transition: opacity .3s; max-width: 80vw; text-align: center;
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#toast.show { opacity: .95; }
+#banner {
+  position: fixed; left: 8px; top: 8px; z-index: 12; max-width: min(520px, 60vw);
+  background: #fff3e6; color: #8a4b00; border-radius: 10px; padding: 8px 34px 8px 10px; font-size: 13px; line-height: 1.45;
+}
+#bannerClose { position: absolute; right: 4px; top: 4px; border: 0; background: none; font-size: 18px; color: #8a4b00; }
+#diagPanel {
+  position: fixed; left: 6px; bottom: 6px; z-index: 11; pointer-events: none; white-space: pre;
+  font: 11px/1.35 ui-monospace, Menlo, monospace; color: #445; background: rgba(255,255,255,.85); padding: 4px 6px; border-radius: 6px;
+}
 </style>
 
-<div id="stage">
-  <canvas id="base"></canvas>
-  <canvas id="live"></canvas>
-</div>
-<div id="hint" hidden></div>
-<div id="flash"></div>
-<div id="cursor" hidden></div>
+<div id="stage"><canvas id="base"></canvas><canvas id="live"></canvas></div>
+
 <div id="tools" hidden>
-  <div class="handle">
-    <button class="tb" id="tMove" title="끌어서 옮기기" aria-label="버튼 띠 옮기기"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg></button>
-    <button class="tb" id="tSmaller" title="버튼 작게" aria-label="버튼 작게"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
-    <button class="tb" id="tBigger" title="버튼 크게" aria-label="버튼 크게"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
-  </div>
-  <div id="penBtns" style="display:contents"></div>
-  <div class="sep"></div>
-  <button class="tb" id="tSize" title="굵기 바꾸기" aria-label="굵기 바꾸기"><span class="dot" id="tSizeDot"></span></button>
-  <button class="tb" id="tUndo" title="되돌리기" aria-label="되돌리기"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
-  <button class="tb" id="tCenter" title="커서 가운데로" aria-label="커서 가운데로"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
-  <button class="tb" id="tClear" title="모두 지우기" aria-label="모두 지우기"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
-  <button class="tb" id="tSettings" title="설정" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-  <button class="tb" id="tHide" title="버튼 숨기기" aria-label="버튼 숨기기"><svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><path d="M4 4l16 16"/></svg></button>
+  <button id="bSpace"><span class="ic">␣</span>띄어쓰기</button>
+  <button id="bEnter"><span class="ic">↵</span>줄 바꿈</button>
+  <button id="bBack"><span class="ic">⌫</span>지우기</button>
+  <button id="bConv"><span class="ic">가</span>손글씨</button>
+  <button id="bClear"><span class="ic">✕</span>다 지우기</button>
+  <button id="bMenu"><span class="ic">⚙</span>설정</button>
 </div>
-<button class="tb" id="tShow" hidden title="버튼 보이기" aria-label="버튼 보이기" style="position:fixed;z-index:6;left:0;top:0;background:var(--ink);opacity:.5"><svg viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="3"/></svg></button>
 
 <div class="overlay" id="start">
   <div class="card">
-    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 8 · 따라 쓰기 보정</span></h1>
-    <p>폰을 리모컨처럼 세로로 쥐고 TV를 가리키며 움직이면 흰 화면에 그려져요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
+    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 9 · 필기</span></h1>
+    <p>폰을 쥐고 허공에 <b>글자를 한 자씩 크게</b> 쓰면, TV의 줄 공책에 작고 반듯하게 차례로 적혀요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
     <ol>
-      <li>폰에서 <b>스마트 뷰</b>를 켜고 TV를 고르세요.</li>
-      <li><b>에어펜으로 시작</b>을 누르고 폰을 TV 쪽으로 2초간 가만히 들고 있으세요. 센서 영점을 맞춰요.</li>
-      <li>TV에 빨간 점이 나오면 폰으로 그 점을 겨누고 톡. 왼쪽 위, 오른쪽 아래 두 번이면 TV 크기와 위치가 맞춰져요.</li>
-      <li>엄지로 화면 아무 데나 <b>누르고 있는 동안만</b> 그려져요. 폰 화면은 안 봐도 돼요.</li>
+      <li><b>필기 시작</b>을 누르고 폰을 2초간 가만히 들고 있으세요. 센서 영점을 맞춰요.</li>
+      <li>TV 오른쪽 큰 칸이 <b>쓰는 칸</b>이에요. 엄지로 화면을 <b>누르고 있는 동안만</b> 써져요. 획 사이에는 엄지를 떼고 옮기세요.</li>
+      <li>글자를 다 쓰고 <b>1초쯤 쉬면</b> 그 글자가 왼쪽 공책에 작게 놓여요. 다음 글자를 쓰면 돼요.</li>
+      <li>손목만 까딱이지 말고 <b>팔 전체로 크게</b> 쓰세요. 크게 쓸수록 깔끔해져요.</li>
+      <li>폰 아래쪽 버튼: 띄어쓰기, 줄 바꿈, 지우기(방금 획이나 글자), 손글씨/글자 바꾸기, 모두 지우기, 설정.</li>
     </ol>
-    <div class="gest">
-      <b>좌우로 쓸기</b><span>펜 색 바꾸기 (지우개 포함)</span>
-      <b>위로 쓸기</b><span>방금 그린 획 지우기</span>
-      <b>아래로 쓸기</b><span>펜 굵기 바꾸기</span>
-      <b>두 번 톡톡</b><span>TV 가운데를 가리킨 채로 하면 커서가 다시 맞춰져요</span>
-      <b>화면 끝 버튼</b><span>색, 굵기, 되돌리기, 가운데로, 모두 지우기, 설정. 맨 위 손잡이로 옮기고 −/+로 크기 조절</span>
-    </div>
-    <div class="warn" id="frameWarn" hidden>지금은 Claude 미리보기 화면 안에서 열려 있어요. 여기서는 폰 움직임 센서가 막혀 있어서 에어펜이 동작하지 않고, 손가락으로 화면에 대고 그리기만 돼요. 에어펜은 일반 https 주소로 열어야 해요.</div>
-    <div class="warn" id="secureWarn" hidden>이 주소는 https가 아니라서 움직임 센서를 쓸 수 없어요. https 주소로 열거나 손가락 모드를 쓰세요.</div>
+    <div class="warn" id="frameWarn" hidden>지금은 Claude 미리보기 화면 안이라 폰 움직임 센서가 막혀 있어요. 여기서는 손가락으로 쓰는 칸에 직접 쓰는 것만 돼요. 에어펜은 일반 https 주소로 여세요.</div>
+    <div class="warn" id="secureWarn" hidden>이 주소는 https가 아니라서 움직임 센서를 쓸 수 없어요.</div>
     <div class="btns">
-      <button class="btn" id="btnAir">에어펜으로 시작</button>
-      <button class="btn ghost" id="btnFinger">손가락으로 그리기</button>
+      <button class="btn" id="btnAir">필기 시작</button>
+      <button class="btn ghost" id="btnFinger">손가락으로 쓰기</button>
     </div>
   </div>
 </div>
@@ -207,116 +123,60 @@ body {
 <div class="overlay" id="menu" hidden>
   <div class="card">
     <h2>설정</h2>
-    <div class="cols">
-      <div class="row">
-        <label for="sens">감도 <span id="sensVal"></span></label>
-        <input type="range" id="sens" min="15" max="90" step="5">
-        <p class="small">폰을 이만큼 돌리면 커서가 화면 끝에서 끝까지 가요. 작을수록 빨라요.</p>
-      </div>
-      <div class="row">
-        <label for="smooth">떨림 보정 <span id="smoothVal"></span></label>
-        <input type="range" id="smooth" min="0" max="4" step="1">
-      </div>
-      <label class="check"><input type="checkbox" id="accel"> 빠르게 휘두르면 더 멀리 (가속)</label>
-      <label class="check"><input type="checkbox" id="haptic"> 진동으로 알려 주기</label>
-      <label class="check"><input type="checkbox" id="invX"> 좌우 방향 반대로</label>
-      <label class="check"><input type="checkbox" id="invY"> 위아래 방향 반대로</label>
-    </div>
-    <div class="row"><span class="lbl">커서 방식</span><div class="seg"><button id="ptAbs">가리키는 곳에 (TV 모서리 맞춤)</button><button id="ptRel">마우스처럼</button></div>
-      <p class="small">"가리키는 곳에"는 폰이 TV의 어디를 가리키는지에 커서가 맞춰져요. 감도와 가속은 "마우스처럼"에만 쓰여요.</p></div>
-    <div class="btns"><button class="btn ghost" id="mCorners">TV 모서리 다시 맞추기</button><button class="btn" id="mTrain">따라 쓰기로 보정하기</button></div>
-    <label class="check"><input type="checkbox" id="useFit"> 따라 쓰기 보정 결과 쓰기</label>
-    <div class="btns"><button class="btn ghost" id="mFitReset">따라 쓰기 기록 지우기</button></div>
-    <p class="small" id="fitText"></p>
-    <div class="row"><span class="lbl">입력 방식</span><div class="seg"><button id="modeAir">에어펜</button><button id="modeFinger">손가락</button></div></div>
-    <p class="small" id="calib"></p>
-    <label class="check"><input type="checkbox" id="diag"> 진단 표시 (화면 왼쪽 아래에 센서 값)</label>
-    <label class="check"><input type="checkbox" id="tidy"> 손 떨림 다듬기 (획을 뗄 때 선을 매끄럽게)</label>
-    <div class="btns"><button class="btn ghost" id="mCalib">센서 영점 다시 맞추기</button><button class="btn ghost" id="mReset">추천 설정으로 되돌리기</button></div>
-    <p class="small" id="diag"></p>
+    <div class="row"><label>공책 글자 크기</label><div class="seg" id="sLines"></div></div>
+    <div class="row"><label>쓰는 칸 감도<br><span class="small">작을수록 조금만 움직여도 칸 끝까지 가요</span></label><div class="seg" id="sSpan"></div></div>
+    <div class="row"><label>글자 넘김 기다림<br><span class="small">손을 떼고 이만큼 쉬면 다음 글자로</span></label><div class="seg" id="sWait"></div></div>
+    <div class="row"><label>떨림 줄이기</label><div class="seg" id="sSmooth"></div></div>
+    <div class="row"><label>손글씨를 글자로 바꾸기<br><span class="small">켜면 쓴 획을 구글 손글씨 인식으로 보내 인쇄 글자로 바꿔요(인터넷 필요)</span></label><div class="seg" id="sConv"></div></div>
+    <div class="row"><label>진동</label><div class="seg" id="sHaptic"></div></div>
+    <div class="row"><label>진단 표시</label><div class="seg" id="sDiag"></div></div>
+    <div class="row"><label>센서 영점 다시 맞추기</label><div class="seg"><button id="mCalib">시작</button></div></div>
     <div class="btns"><button class="btn" id="mClose">닫기</button></div>
   </div>
 </div>
 
-<div class="overlay" id="calibBox" hidden style="background:rgba(255,255,255,.85);pointer-events:none">
-  <div class="card" style="text-align:center;align-items:center">
-    <h2>폰을 가만히 들고 있어 주세요</h2>
-    <p>2초 동안 센서의 영점을 맞춰요. TV를 가리킨 자세 그대로 멈춰 있으면 돼요.</p>
-  </div>
-</div>
-<div id="cornerBox" hidden style="position:fixed;inset:0;z-index:8;pointer-events:none">
-  <button class="btn ghost" id="cornerSkip" style="position:absolute;left:calc(12px + env(safe-area-inset-left, 0px));bottom:calc(12px + env(safe-area-inset-bottom, 0px));pointer-events:auto;min-height:40px;background:var(--sheet);font-size:13px">모서리 없이 기본 크기로</button>
-  <div id="cornerTarget" style="position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 6px rgba(224,69,58,.25),0 0 0 14px rgba(224,69,58,.12)"></div>
-  <div class="card" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100% - 140px),30rem);text-align:center;align-items:center">
-    <h2 id="cornerTitle"></h2>
-    <p id="cornerSub"></p>
-    <button class="btn ghost" id="cornerRedo" hidden style="pointer-events:auto;flex:none">TV 모서리 새로 맞추기</button>
-  </div>
-</div>
-<div id="banner" hidden role="status"><span id="bannerText"></span><button id="bannerClose" aria-label="안내 닫기">×</button></div>
-<div id="trainBox" hidden style="position:fixed;z-index:8;left:50%;top:calc(8px + env(safe-area-inset-top, 0px));transform:translateX(-50%);width:min(calc(100% - 32px),36rem)">
-  <div class="card" style="padding:8px 12px;gap:6px;flex-direction:row;align-items:center;flex-wrap:wrap">
-    <div style="flex:1 1 14rem;min-width:0">
-      <h2 id="trainTitle" style="font-size:14px;line-height:1.4"></h2>
-      <p id="trainSub" class="small" style="line-height:1.4"></p>
-    </div>
-    <button class="btn ghost" id="trainSkip" style="min-height:34px;flex:none;font-size:13px">건너뛰기</button><button class="btn ghost" id="trainStop" style="min-height:34px;flex:none;font-size:13px">그만</button>
-  </div>
-</div>
+<div id="calibBox" hidden>폰을 가만히 들고 있으세요…</div>
+<div id="banner" hidden><span id="bannerText"></span><button id="bannerClose">×</button></div>
 <div id="diagPanel" hidden></div>
-<div id="toast" style="opacity:0"></div>
+<div id="toast"></div>
 
 <script>
 (() => {
-  'use strict';
   const $ = (s) => document.querySelector(s);
   const base = $('#base'), live = $('#live');
   const bctx = base.getContext('2d'), lctx = live.getContext('2d');
-  const cursorEl = $('#cursor'), hint = $('#hint'), flashEl = $('#flash');
+  const toolsEl = $('#tools');
 
-  const PENS = [
-    { name: '검정', c: '#1d1d1f' }, { name: '빨강', c: '#e5383b' }, { name: '파랑', c: '#1f6feb' },
-    { name: '초록', c: '#2a9d55' }, { name: '지우개', c: '#ffffff', eraser: true },
-  ];
-  const SIZES = [{ name: '가늘게', w: 0.005 }, { name: '보통', w: 0.010 }, { name: '굵게', w: 0.020 }];
-  const ERASER_SCALE = 4;
-  const SMOOTH = [3.0, 1.8, 1.0, 0.6, 0.35];     // One Euro min cutoff (Hz), lower = steadier
-  const SMOOTH_LABEL = ['끔', '약', '보통', '강', '최강'];
-
-  // 1. stroke quality
-  const START_FREEZE_MS = 90;      // ignore the phone's jolt when the thumb lands
-  const END_TRIM_MS = 70;          // always drop the tail recorded while the thumb lifts
-  const END_SCAN_MS = 180;         // look this far back for a lift spike
-  // 2. drift
-  const DEADZONE = 0.5;            // deg/s after bias removal
-  const STILL_RATE = 3;            // deg/s: below this the phone counts as resting
-  const STILL_MS = 600;            // rest this long before learning gyro bias
-  const BIAS_MAX = 3;              // deg/s
-  // 3. gestures
-  const SWIPE_MIN = 45;            // px of finger travel
-  const SWIPE_MS = 350;            // must happen this fast after touch-down
-  const TAP_MS = 200, TAP_MOVE = 12, DTAP_GAP = 320;
-
-  // v2 defaults are much calmer: real use showed 40° was far too fast for a hand-held phone.
-  const DEFAULTS = { v: 2, point: 'abs', sens: 75, smooth: 3, invX: false, invY: false, accel: true, haptic: true, tidy: true, diag: true, useFit: true };
+  // ---------- 상수 ----------
+  const START_FREEZE_MS = 80;   // 엄지가 닿는 순간의 흔들림 무시
+  const END_TRIM_MS = 70;       // 엄지를 뗄 때 기록된 꼬리 버림
+  const END_SCAN_MS = 180;
+  const DEADZONE = 0.4, STILL_RATE = 3, STILL_MS = 600, BIAS_MAX = 3;
+  const LINES = [4, 5, 6, 8];
+  const SPANS = [20, 25, 30, 40, 50];
+  const WAITS = [600, 800, 1000, 1300, 1700, 2200];
+  const SMOOTHS = [{ n: '약', mc: 2.2, k: 1 }, { n: '보통', mc: 1.2, k: 2 }, { n: '강', mc: 0.7, k: 3 }];
+  const DEFAULTS = { v: 9, lines: 5, span: 30, wait: 1000, smooth: 1, conv: false, haptic: true, diag: false };
   const settings = { ...DEFAULTS };
-  try {
-    const saved = JSON.parse(localStorage.getItem('airboard.settings') || '{}');
-    if (saved.v === 2) Object.assign(settings, saved);
-    else for (const k of ['invX', 'invY', 'haptic']) if (k in saved) settings[k] = saved[k];
-    if (!settings.point) settings.point = 'abs';
-  } catch (e) {}
-  const saveSettings = () => { try { localStorage.setItem('airboard.settings', JSON.stringify(settings)); } catch (e) {} };
+  try { const s = JSON.parse(localStorage.getItem('airboard.write') || '{}'); if (s.v === 9) Object.assign(settings, s); } catch (e) {}
+  const saveSettings = () => { try { localStorage.setItem('airboard.write', JSON.stringify(settings)); } catch (e) {} };
 
+  // ---------- 상태 ----------
   let W = 0, H = 0, DPR = 1;
-  const strokes = [];
-  let cur = null, mode = null, penIdx = 0, sizeIdx = 1;
-  let penDown = false, liveDirty = false;
-  let rx = 0, ry = 0, x = 0, y = 0;
-  let freezeUntil = 0;
+  const geo = { nb: null, pad: null, L: 40 };      // 공책/쓰는 칸 영역(px)
+  let items = [];                                   // 공책 내용: {t:'g', pts:[[ [x,y],..],..], w, text?} | {t:'sp'} | {t:'nl'}
+  try { const s = JSON.parse(localStorage.getItem('airboard.note') || '[]'); if (Array.isArray(s)) items = s; } catch (e) {}
+  let saveTimer = 0;
+  const saveNote = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => { try { localStorage.setItem('airboard.note', JSON.stringify(items)); } catch (e) {} }, 400); };
+
+  let padStrokes = [];          // 지금 쓰는 글자의 획들(쓰는 칸 좌표 0..1)
+  let cur = null;               // 지금 긋는 획 [[x,y,t],..]
+  let penDown = false, lastUp = 0, mode = null;
+  let rx = 0.5, ry = 0.5, cx = 0.5, cy = 0.5;      // 쓰는 칸 안 커서(원값/필터값)
+  let freezeUntil = 0, edgeHit = false, liveDirty = true, baseDirty = true, flashItem = -1, flashUntil = 0;
 
   class OneEuro {
-    constructor(minCutoff, beta, dCutoff) { this.mc = minCutoff; this.beta = beta; this.dc = dCutoff; this.reset(); }
+    constructor(mc, beta, dc) { this.mc = mc; this.beta = beta; this.dc = dc; this.reset(); }
     reset(v) { this.x = v === undefined ? null : v; this.dx = 0; this.t = null; }
     alpha(c, dt) { const tau = 1 / (2 * Math.PI * c); return 1 / (1 + tau / dt); }
     filter(v, t) {
@@ -329,85 +189,139 @@ body {
       return this.x;
     }
   }
-  const fx = new OneEuro(1, 0.004, 1), fy = new OneEuro(1, 0.004, 1);
-  const applySmooth = () => { fx.mc = fy.mc = SMOOTH[settings.smooth] ?? 1; };
+  const fx = new OneEuro(1.2, 0.8, 1), fy = new OneEuro(1.2, 0.8, 1);
+  const applySmooth = () => { fx.mc = fy.mc = SMOOTHS[settings.smooth].mc; };
   applySmooth();
-
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
   const buzz = (p) => { if (settings.haptic && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } };
+  function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms); }
 
-  // ---------- canvas ----------
+  // ---------- 화면 배치 ----------
+  function layout() {
+    const tw = clamp(Math.round(W * 0.085), 64, 96);
+    toolsEl.style.setProperty('--tw', tw + 'px');
+    const m = Math.round(Math.min(W, H) * 0.035);
+    const right = W - tw - m;
+    const side = Math.min(H - 2 * m, (right - m) * 0.46);
+    geo.pad = { x: right - side, y: (H - side) / 2, s: side };
+    geo.nb = { x: m, y: m, w: geo.pad.x - 2 * m, h: H - 2 * m };
+    geo.L = geo.nb.h / settings.lines;
+  }
   function resize() {
-    const oW = W, oH = H;
     DPR = Math.min(window.devicePixelRatio || 1, 2.5);
     W = window.innerWidth; H = window.innerHeight;
     for (const c of [base, live]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
     bctx.setTransform(DPR, 0, 0, DPR, 0, 0); lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    if (oW && oH) { rx *= W / oW; ry *= H / oH; } else { rx = W / 2; ry = H / 2; }
-    x = rx; y = ry; fx.reset(x); fy.reset(y);
-    redrawBase(); liveDirty = true;
+    layout(); baseDirty = liveDirty = true;
   }
-  function drawStroke(ctx, s) {
-    const p = s.pts; if (!p.length) return;
-    ctx.strokeStyle = s.color; ctx.fillStyle = s.color;
-    ctx.lineWidth = Math.max(1, s.w * H); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    if (p.length === 1) { ctx.beginPath(); ctx.arc(p[0][0] * H, p[0][1] * H, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); return; }
-    ctx.beginPath(); ctx.moveTo(p[0][0] * H, p[0][1] * H);
-    for (let i = 1; i < p.length - 1; i++) {
-      const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
-      ctx.quadraticCurveTo(p[i][0] * H, p[i][1] * H, mx * H, my * H);
+
+  // ---------- 공책 배치(줄 바꿈 포함) ----------
+  const showText = () => settings.conv;
+  function advanceOf(it, E) {
+    if (it.t === 'sp') return geo.L * 0.38;
+    if (showText() && it.text) { bctx.font = `400 ${Math.round(E * 1.05)}px ${getComputedStyle(document.body).fontFamily}`; return bctx.measureText(it.text).width + geo.L * 0.08; }
+    return it.w * E + geo.L * 0.14;
+  }
+  function flow() {
+    const nb = geo.nb, L = geo.L, E = L * 0.74;
+    const pos = []; let x = nb.x + L * 0.2, line = 0;
+    items.forEach((it, i) => {
+      if (it.t === 'nl') { pos[i] = { x, line }; line++; x = nb.x + L * 0.2; return; }
+      const a = advanceOf(it, E);
+      if (x + a > nb.x + nb.w && x > nb.x + L * 0.2 + 1) { line++; x = nb.x + L * 0.2; if (it.t === 'sp') { pos[i] = { x, line, skip: true }; return; } }
+      pos[i] = { x, line, a }; x += a;
+    });
+    return { pos, caret: { x, line }, lines: line + 1, E };
+  }
+  function drawGlyph(ctx, it, X, Y, E, color) {
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(1.6, E * 0.085); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const s of it.pts) {
+      ctx.beginPath();
+      if (s.length === 1) { ctx.arc(X + s[0][0] * E, Y + s[0][1] * E, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); continue; }
+      s.forEach((p, j) => (j ? ctx.lineTo(X + p[0] * E, Y + p[1] * E) : ctx.moveTo(X + p[0] * E, Y + p[1] * E)));
+      ctx.stroke();
     }
-    const l = p[p.length - 1]; ctx.lineTo(l[0] * H, l[1] * H); ctx.stroke();
   }
-  function redrawBase() { bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, W, H); for (const s of strokes) drawStroke(bctx, s); }
+  function drawBase() {
+    baseDirty = false;
+    const c = bctx, nb = geo.nb, pad = geo.pad, L = geo.L;
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    const F = flow(), first = Math.max(0, F.lines - settings.lines);   // 넘치면 마지막 줄들만
+    // 공책 줄
+    c.strokeStyle = getVar('--line'); c.lineWidth = 1;
+    for (let i = 1; i <= settings.lines; i++) { const y = Math.round(nb.y + i * L - L * 0.12) + 0.5; c.beginPath(); c.moveTo(nb.x, y); c.lineTo(nb.x + nb.w, y); c.stroke(); }
+    const font = getComputedStyle(document.body).fontFamily;
+    items.forEach((it, i) => {
+      const p = F.pos[i]; if (!p || it.t !== 'g' || p.line < first) return;
+      const mid = nb.y + (p.line - first + 0.5) * L - L * 0.05;
+      const col = i === flashItem && performance.now() < flashUntil ? getVar('--accent') : getVar('--ink');
+      if (showText() && it.text) { c.fillStyle = col; c.font = `400 ${Math.round(F.E * 1.05)}px ${font}`; c.textBaseline = 'middle'; c.fillText(it.text, p.x, mid); }
+      else drawGlyph(c, it, p.x, mid, F.E, col);
+    });
+    // 입력 위치 표시
+    const cl = F.caret.line - first;
+    if (cl >= 0 && cl < settings.lines) { c.fillStyle = getVar('--accent'); c.fillRect(F.caret.x, nb.y + cl * L + L * 0.18, 3, L * 0.62); }
+    // 쓰는 칸
+    c.fillStyle = getVar('--pad'); roundRect(c, pad.x, pad.y, pad.s, pad.s, 14); c.fill();
+    c.strokeStyle = '#c9d1e0'; c.lineWidth = 2; roundRect(c, pad.x, pad.y, pad.s, pad.s, 14); c.stroke();
+    c.setLineDash([6, 8]); c.strokeStyle = '#dfe4ee'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(pad.x + pad.s / 2, pad.y + 10); c.lineTo(pad.x + pad.s / 2, pad.y + pad.s - 10); c.moveTo(pad.x + 10, pad.y + pad.s / 2); c.lineTo(pad.x + pad.s - 10, pad.y + pad.s / 2); c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = getVar('--muted'); c.font = `400 ${Math.round(clamp(pad.s * 0.045, 11, 16))}px ${font}`; c.textBaseline = 'top';
+    c.fillText('쓰는 칸 · 한 자씩 크게', pad.x + 12, pad.y + 10);
+  }
+  function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+  const varCache = {};
+  function getVar(n) { return varCache[n] || (varCache[n] = getComputedStyle(document.documentElement).getPropertyValue(n).trim()); }
+
+  function drawLive(now) {
+    const c = lctx, pad = geo.pad;
+    c.clearRect(0, 0, W, H);
+    const P = (p) => [pad.x + p[0] * pad.s, pad.y + p[1] * pad.s];
+    c.strokeStyle = getVar('--ink'); c.lineWidth = Math.max(3, pad.s * 0.022); c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const s of padStrokes.concat(cur ? [cur] : [])) {
+      c.beginPath(); s.forEach((p, j) => { const [X, Y] = P(p); j ? c.lineTo(X, Y) : c.moveTo(X, Y); });
+      if (s.length === 1) { const [X, Y] = P(s[0]); c.lineTo(X + 0.1, Y); }
+      c.stroke();
+    }
+    // 다음 글자로 넘어가기까지 남은 시간
+    if (!penDown && padStrokes.length) {
+      const f = clamp((now - lastUp) / settings.wait, 0, 1);
+      c.fillStyle = getVar('--accent'); c.fillRect(pad.x + 14, pad.y + pad.s - 9, (pad.s - 28) * f, 4);
+    }
+    if (edgeHit) { c.strokeStyle = getVar('--danger'); c.lineWidth = 4; roundRect(c, pad.x, pad.y, pad.s, pad.s, 14); c.stroke(); }
+    // 커서
+    if (mode === 'air') {
+      const [X, Y] = P([cx, cy]);
+      c.beginPath(); c.arc(X, Y, penDown ? 7 : 11, 0, Math.PI * 2);
+      if (penDown) { c.fillStyle = getVar('--danger'); c.fill(); }
+      else { c.lineWidth = 3; c.strokeStyle = getVar('--danger'); c.stroke(); }
+    }
+  }
   function frame() {
-    if (liveDirty) { lctx.clearRect(0, 0, W, H); if (trainer) drawGuide(); if (cur) drawStroke(lctx, cur); liveDirty = false; }
-    cursorEl.style.transform = `translate(${x}px, ${y}px)`;
+    const now = performance.now();
+    if (!penDown && padStrokes.length && now - lastUp > settings.wait) commitChar();
+    if (flashItem >= 0 && now > flashUntil) { flashItem = -1; baseDirty = true; }
+    if (baseDirty) drawBase();
+    drawLive(now);
     requestAnimationFrame(frame);
   }
 
-  // ---------- strokes ----------
-  const pen = () => PENS[penIdx];
-  function strokeWidth() { return SIZES[sizeIdx].w * (pen().eraser ? ERASER_SCALE : 1); }
-  function beginStroke(px, py) {
-    cur = { color: trainer ? '#3b74ff' : pen().c, w: trainer ? SIZES[1].w : strokeWidth(), pts: [[px / H, py / H, performance.now()]] };
-    if (trainer) trainer.raw = [];
-    penDown = true; liveDirty = true; cursorEl.classList.add('down'); toolsEl.classList.add('dim'); hideHint();
-  }
-  function addPoint(px, py) {
-    if (!cur) return;
-    const l = cur.pts[cur.pts.length - 1];
-    const dx = px / H - l[0], dy = py / H - l[1];
-    if (dx * dx + dy * dy < (0.6 / H) ** 2) return;
-    cur.pts.push([px / H, py / H, performance.now()]); liveDirty = true;
-  }
-  function cancelStroke() { cur = null; penDown = false; liveDirty = true; cursorEl.classList.remove('down'); toolsEl.classList.remove('dim'); }
-  // Remove the hook a thumb lift leaves: drop the last END_TRIM_MS, and if the speed spikes inside
-  // the last END_SCAN_MS (compared with the stroke's typical speed), cut from the spike.
+  // ---------- 획 다듬기 ----------
   function trimTail(pts, now) {
     if (pts.length < 3) return pts;
     const speeds = [];
-    for (let i = 1; i < pts.length; i++) {
-      const dt = Math.max(pts[i][2] - pts[i - 1][2], 1);
-      speeds.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / dt);
-    }
+    for (let i = 1; i < pts.length; i++) { const dt = Math.max(pts[i][2] - pts[i - 1][2], 1); speeds.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) / dt); }
     const sorted = speeds.filter((_, i) => pts[i + 1][2] < now - END_SCAN_MS).sort((a, b) => a - b);
     const typical = sorted.length >= 4 ? sorted[Math.floor(sorted.length / 2)] : null;
     let cutAt = pts.length;
     while (cutAt > 1 && pts[cutAt - 1][2] > now - END_TRIM_MS) cutAt--;
-    if (typical !== null) {
-      for (let i = 1; i < cutAt; i++) {
-        if (pts[i][2] < now - END_SCAN_MS) continue;
-        if (speeds[i - 1] > Math.max(typical * 3, 0.0015)) { cutAt = i; break; }
-      }
-    }
+    if (typical !== null) for (let i = 1; i < cutAt; i++) { if (pts[i][2] < now - END_SCAN_MS) continue; if (speeds[i - 1] > Math.max(typical * 3, 0.004)) { cutAt = i; break; } }
     return pts.slice(0, Math.max(cutAt, 1));
   }
-  // Smooth the finished air-pen stroke: resample evenly, then two passes of a 7-point moving average.
-  // Endpoints stay put. Hand tremor (small zig-zags) disappears; the overall shape stays.
-  function tidyStroke(pts) {
-    if (pts.length < 4) return pts;
-    const step = 2 / H, out = [pts[0]];
-    let carry = 0;
+  function tidy(pts, k) {
+    if (pts.length < 4 || !k) return pts;
+    const step = 0.006, out = [pts[0]]; let carry = 0;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
       let t = step - carry;
@@ -415,130 +329,161 @@ body {
       carry = d - (t - step);
     }
     out.push(pts[pts.length - 1]);
-    let cur2 = out;
+    let c2 = out;
     for (let pass = 0; pass < 2; pass++) {
-      const k = 3, next = cur2.map((p) => p.slice());
-      for (let i = 1; i < cur2.length - 1; i++) {
-        const lo = Math.max(0, i - k), hi = Math.min(cur2.length - 1, i + k);
-        let sx = 0, sy = 0; for (let j = lo; j <= hi; j++) { sx += cur2[j][0]; sy += cur2[j][1]; }
-        next[i] = [sx / (hi - lo + 1), sy / (hi - lo + 1)];
+      const nx = c2.map((p) => p.slice());
+      for (let i = 1; i < c2.length - 1; i++) {
+        const lo = Math.max(0, i - k), hi = Math.min(c2.length - 1, i + k); let sx = 0, sy = 0;
+        for (let j = lo; j <= hi; j++) { sx += c2[j][0]; sy += c2[j][1]; }
+        nx[i] = [sx / (hi - lo + 1), sy / (hi - lo + 1)];
       }
-      cur2 = next;
+      c2 = nx;
     }
-    return cur2;
+    return c2;
   }
-  function endStroke(trim) {
+
+  // ---------- 펜 ----------
+  function penOn(now) {
+    if (penDown) return;
+    penDown = true; edgeHit = false;
+    if (mode === 'air') { freezeUntil = now + START_FREEZE_MS; cur = [[cx, cy, now]]; }
+    else cur = [];
+  }
+  function addPoint(px, py, now) { if (cur) cur.push([px, py, now]); }
+  function penOff(now) {
+    if (!penDown) return;
+    penDown = false; edgeHit = false; lastUp = now;
     if (!cur) return;
-    if (trainer) { trainerStrokeEnd(); cancelStroke(); return; }
-    const now = performance.now();
-    let pts = (trim ? trimTail(cur.pts, now) : cur.pts).map((q) => [q[0], q[1]]);
-    if (trim && settings.tidy) pts = tidyStroke(pts);
-    const s = { color: cur.color, w: cur.w, pts };
-    strokes.push(s); drawStroke(bctx, s);
-    cur = null; penDown = false; liveDirty = true; cursorEl.classList.remove('down'); toolsEl.classList.remove('dim');
+    let pts = mode === 'air' ? trimTail(cur, now) : cur;
+    const raw = pts.map((p) => [p[0], p[1], p[2]]);
+    pts = tidy(pts.map((p) => [p[0], p[1]]), SMOOTHS[settings.smooth].k);
+    if (pts.length) padStrokes.push(Object.assign(pts, { raw }));
+    cur = null;
   }
 
-  // ---------- air pen ----------
-  let up = [0, 0, 1], gInit = false, rightAxis = 'x', lastT = 0, motionSeen = 0, motionValid = 0, permResult = '-';
-  let bias = [0, 0, 0], stillSince = 0, biasLearned = 0, edgeHit = false, edgeCount = 0;
-  let calib = null;   // {until, sum:[], n} while the start-up zeroing runs
-  let yawA = 0, pitchA = 0, absCal = null, cornerStep = null, tlMark = null;
+  // 지금 쓰는 칸의 획들을 한 글자로 만들어 공책에 놓는다.
+  function commitChar() {
+    if (!padStrokes.length) return;
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const s of padStrokes) for (const p of s) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const w = x1 - x0, h = y1 - y0, big = Math.max(w, h) >= 0.45;
+    const k = 1 / Math.max(w, h, 0.45);
+    const my = (y0 + y1) / 2;
+    const off = big ? 0 : clamp((my - 0.5) * k, -0.42, 0.42);   // 점이나 쉼표처럼 작은 건 칸 안 높이를 살림
+    const pts = padStrokes.map((s) => s.map((p) => [+((p[0] - x0) * k).toFixed(3), +((p[1] - my) * k + off).toFixed(3)]));
+    const it = { t: 'g', pts, w: +(w * k).toFixed(3) };
+    const ink = padStrokes.map((s) => s.raw || s);
+    items.push(it); flashItem = items.length - 1; flashUntil = performance.now() + 700;
+    padStrokes = []; baseDirty = true; saveNote(); buzz(15);
+    if (mode === 'air') { rx = ry = 0.5; fx.reset(0.5); fy.reset(0.5); cx = cy = 0.5; }
+    if (settings.conv) recognize(it, ink);
+  }
 
-  // ---- Aim source ----
-  // Preferred: the browser's own fused orientation ('deviceorientation': on Android Chrome this is the
-  // game rotation vector, gyro + accelerometer, tilt held level by gravity). We turn alpha/beta/gamma into a
-  // rotation matrix (W3C Z-X'-Y'' order) and take the direction the phone points. Using the matrix,
-  // not the raw angles, avoids gimbal-lock jumps when the phone is held upright.
-  // Fallback: our own gyro integration (yawA / pitchA) when no orientation events arrive.
-  let ori = null, oriCount = 0, aimO = null, hdgPrev = null, hdgUnw = 0, pointAxis = null, axisGuess = [0, 0, -1];
-  const D2R = Math.PI / 180, R2D = 180 / Math.PI;
-  function rotM(a, b, g) {
-    a *= D2R; b *= D2R; g *= D2R;
-    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
-    return [
-      [ca * cg - sa * sb * sg, -cb * sa, cg * sa * sb + ca * sg],
-      [cg * sa + ca * sb * sg, ca * cb, sa * sg - ca * cg * sb],
-      [-cb * sg, sb, cb * cg],
-    ];
+  // ---------- 손글씨 인식(선택) ----------
+  const recQ = new WeakMap();
+  async function recognize(it, ink) {
+    if (it.text || recQ.get(it)) return;
+    recQ.set(it, 1);
+    const S = 1000;
+    const strokes = (ink || it.pts.map((s) => s.map((p) => [p[0] / 2 + 0.25, p[1] / 2 + 0.5])));
+    const body = {
+      app_version: 0.4, api_level: '537.36', device: navigator.userAgent, input_type: 0, options: 'enable_pre_space',
+      requests: [{ writing_guide: { writing_area_width: S, writing_area_height: S }, pre_context: '', max_num_results: 5, max_completions: 0, language: 'ko',
+        ink: strokes.map((s) => [s.map((p) => Math.round(p[0] * S)), s.map((p) => Math.round(p[1] * S)), s.map((p, i) => Math.round(p[2] != null ? p[2] - strokes[0][0][2] : i * 16))]) }],
+    };
+    try {
+      const r = await fetch('https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      const cand = j && j[0] === 'SUCCESS' && j[1] && j[1][0] && j[1][0][1];
+      if (cand && cand.length) { it.text = cand[0]; it.alt = cand.slice(1, 5); baseDirty = true; saveNote(); }
+      else toast('글자를 알아보지 못했어요. 손글씨로 둘게요');
+    } catch (e) { toast('글자 바꾸기를 못 했어요(인터넷 확인). 손글씨로 둘게요', 3000); }
+    recQ.delete(it);
   }
-  const mulM = (R, v) => R.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
-  function onOrientation(e) {
-    if (e.alpha == null || e.beta == null || e.gamma == null) return;
-    oriCount++;
-    const R = rotM(e.alpha, e.beta, e.gamma);
-    if (!pointAxis) {   // before the corners are set, guess the grip: top edge or back of the phone, whichever is more level
-      const top = mulM(R, [0, 1, 0]), back = mulM(R, [0, 0, -1]);
-      axisGuess = Math.abs(top[2]) < Math.abs(back[2]) - 0.1 ? [0, 1, 0] : Math.abs(back[2]) < Math.abs(top[2]) - 0.1 ? [0, 0, -1] : axisGuess;
-    }
-    const pv = mulM(R, pointAxis || axisGuess);
-    const h = Math.atan2(pv[0], pv[1]) * R2D;          // heading, grows when turning right
-    const el = Math.asin(clamp(pv[2], -1, 1)) * R2D;    // elevation, grows when pointing up
-    if (hdgPrev !== null) { let d = h - hdgPrev; if (d > 180) d -= 360; if (d < -180) d += 360; hdgUnw += d; } else hdgUnw = h;
-    hdgPrev = h;
-    ori = { a: e.alpha, b: e.beta, g: e.gamma, t: performance.now() };
-    aimO = [hdgUnw, el];
-    const now = performance.now();
-    if (!calib && settings.point === 'abs' && absCal && absCal.src === 'ori') absUpdate(now);
+
+  // ---------- 버튼 ----------
+  function act(fn) { return (e) => { e.stopPropagation(); if (penDown) penOff(performance.now()); commitChar(); fn(); baseDirty = true; saveNote(); }; }
+  $('#bSpace').onclick = act(() => items.push({ t: 'sp' }));
+  $('#bEnter').onclick = act(() => items.push({ t: 'nl' }));
+  $('#bBack').onclick = (e) => {
+    e.stopPropagation();
+    if (penDown) penOff(performance.now());
+    if (padStrokes.length) padStrokes.pop(); else { items.pop(); baseDirty = true; saveNote(); }
+    buzz(10);
+  };
+  let clearArm = 0;
+  $('#bClear').onclick = (e) => {
+    e.stopPropagation();
+    const now = performance.now(), b = $('#bClear');
+    if (now - clearArm < 2500) { items = []; padStrokes = []; baseDirty = true; saveNote(); clearArm = 0; b.classList.remove('warn'); toast('모두 지웠어요'); return; }
+    clearArm = now; b.classList.add('warn'); toast('한 번 더 누르면 모두 지워요');
+    setTimeout(() => b.classList.remove('warn'), 2500);
+  };
+  function paintConv() { const b = $('#bConv'); b.classList.toggle('on', settings.conv); b.lastChild.textContent = settings.conv ? '글자' : '손글씨'; }
+  function setConv(on) {
+    settings.conv = on; saveSettings(); paintConv(); baseDirty = true;
+    if (on) { items.filter((it) => it.t === 'g' && !it.text).forEach((it) => recognize(it)); toast('손글씨를 인쇄 글자로 바꿔요(구글 손글씨 인식 사용)', 2600); }
+    else toast('내 손글씨로 보여요');
   }
-  window.addEventListener('deviceorientation', onOrientation);
-  function aim() {
-    if (aimO && ori && performance.now() - ori.t < 600) return { src: 'ori', h: aimO[0], e: aimO[1] };
-    return { src: 'gyro', h: -yawA, e: pitchA };
+  $('#bConv').onclick = (e) => { e.stopPropagation(); setConv(!settings.conv); };
+  $('#bMenu').onclick = (e) => { e.stopPropagation(); paintMenu(); $('#menu').hidden = false; };
+  $('#mClose').onclick = () => { $('#menu').hidden = true; };
+  $('#mCalib').onclick = () => { $('#menu').hidden = true; if (mode === 'air') startCalib(); };
+  function seg(id, opts, get, set) {
+    const el = $(id); el.innerHTML = '';
+    opts.forEach(([v, label]) => { const b = document.createElement('button'); b.textContent = label; b.classList.toggle('on', get() === v); b.onclick = () => { set(v); saveSettings(); paintMenu(); }; el.appendChild(b); });
   }
-  let lastAbs = null;
-  // Recent aim samples. A thumb tap rocks the phone, so a corner is read from the aim just BEFORE the tap.
-  const aimHist = [];
-  function preTapAim() {
-    const now = performance.now(), A = aim();
-    const win = aimHist.filter((q) => q.src === A.src && q.t >= now - 350 && q.t <= now - 40);
-    if (win.length < 4) return A;
-    const med = (arr) => { const v = arr.slice().sort((a, b) => a - b); return v[v.length >> 1]; };
-    return { src: A.src, h: med(win.map((q) => q.h)), e: med(win.map((q) => q.e)) };
+  function paintMenu() {
+    seg('#sLines', LINES.map((n) => [n, { 4: '아주 크게', 5: '크게', 6: '보통', 8: '작게' }[n]]), () => settings.lines, (v) => { settings.lines = v; layout(); baseDirty = true; });
+    seg('#sSpan', SPANS.map((n) => [n, n + '°']), () => settings.span, (v) => { settings.span = v; });
+    seg('#sWait', WAITS.map((n) => [n, (n / 1000) + '초']), () => settings.wait, (v) => { settings.wait = v; });
+    seg('#sSmooth', SMOOTHS.map((s, i) => [i, s.n]), () => settings.smooth, (v) => { settings.smooth = v; applySmooth(); });
+    seg('#sConv', [[false, '끔'], [true, '켬']], () => settings.conv, (v) => setConv(v));
+    seg('#sHaptic', [[true, '켬'], [false, '끔']], () => settings.haptic, (v) => { settings.haptic = v; });
+    seg('#sDiag', [[false, '끔'], [true, '켬']], () => settings.diag, (v) => { settings.diag = v; });
   }
-  function absUpdate(now) {
-    if (now < freezeUntil) return;
-    const A = aim();
-    if (A.src !== absCal.src) { lastAbs = { mismatch: true }; return; }
-    // Direction signs are already inside the registered corners, so no invert option applies here.
-    const rfx = (A.h - absCal.hL) / (absCal.hR - absCal.hL);
-    const rfy = (A.e - absCal.eT) / (absCal.eB - absCal.eT);
-    if (trainer && penDown) trainer.raw.push([rfx, rfy, now]);
-    const [fxv, fyv] = applyFit(rfx, rfy);
-    const nx = fxv * W, ny = fyv * H;
-    rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
-    lastAbs = { fxv, fyv, edge: nx !== rx || ny !== ry };
-    moveCursor(lastAbs.edge, now);
-  }
-  const loadSpan = () => { try { return JSON.parse(localStorage.getItem('airboard.span') || 'null'); } catch (e) { return null; } };
-  const saveSpan = (v) => { try { localStorage.setItem('airboard.span', JSON.stringify(v)); } catch (e) {} };
-  function edgeGlow() {
-    const st = document.getElementById('stage');
-    st.style.boxShadow = 'inset 0 0 0 6px rgba(224,69,58,.55)';
-    setTimeout(() => { st.style.boxShadow = ''; }, 300);
-  }
+
+  // ---------- 화면 누르기 = 펜 ----------
+  const stage = $('#stage');
+  let activeId = null;
+  const inPad = (e) => { const p = geo.pad; return [(e.clientX - p.x) / p.s, (e.clientY - p.y) / p.s]; };
+  stage.addEventListener('pointerdown', (e) => {
+    if (!mode || activeId !== null) return;
+    if (mode === 'finger') { const [u, v] = inPad(e); if (u < 0 || u > 1 || v < 0 || v > 1) return; activeId = e.pointerId; penOn(performance.now()); addPoint(u, v, performance.now()); }
+    else { activeId = e.pointerId; penOn(performance.now()); }
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== activeId || mode !== 'finger' || !penDown) return;
+    const [u, v] = inPad(e); addPoint(clamp(u, 0, 1), clamp(v, 0, 1), performance.now());
+  });
+  const release = (e) => { if (e.pointerId !== activeId) return; activeId = null; penOff(performance.now()); };
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+
+  // ---------- 에어펜(자이로) ----------
+  let up = [0, 0, 1], gInit = false, rightAxis = 'x', lastT = 0, motionSeen = 0, motionValid = 0;
+  let bias = [0, 0, 0], stillSince = 0, calib = null;
   const norm = (v) => Math.hypot(v[0], v[1], v[2]);
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const dead = (v) => (Math.abs(v) < DEADZONE ? 0 : v - Math.sign(v) * DEADZONE);
-  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
   function onMotion(e) {
     const r = e.rotationRate;
     if (!r || (r.alpha == null && r.beta == null && r.gamma == null)) return;
     motionSeen++;
-    // Some blocked browsers still fire events but with every value exactly 0. A real gyro always shows a little noise.
     if (Math.abs(r.alpha || 0) + Math.abs(r.beta || 0) + Math.abs(r.gamma || 0) > 1e-4) motionValid++;
     const t = e.timeStamp || performance.now();
     let dt = lastT ? (t - lastT) / 1000 : 0.016; lastT = t;
     if (!(dt > 0) || dt > 0.1) dt = 0.016;
     const now = performance.now();
-
     const g = e.accelerationIncludingGravity;
     if (g && g.x != null) {
       const v = [g.x, g.y, g.z], n = norm(v);
       if (n > 3) {
         const u = [v[0] / n, v[1] / n, v[2] / n];
         if (!gInit) { up = u; gInit = true; }
-        else { const k = 0.08; up = up.map((c, i) => c + (u[i] - c) * k); const m = norm(up) || 1; up = up.map((c) => c / m); }
+        else { up = up.map((c, i) => c + (u[i] - c) * 0.08); const m = norm(up) || 1; up = up.map((c) => c / m); }
       }
     }
     const raw = [r.beta || 0, r.gamma || 0, r.alpha || 0];
@@ -547,640 +492,97 @@ body {
       if (now >= calib.until) finishCalib();
       return;
     }
-
-    // 2. Learn gyro bias while the phone rests (not while drawing).
     if (norm(raw) < STILL_RATE && !penDown) {
       if (!stillSince) stillSince = now;
-      if (now - stillSince > STILL_MS) {
-        bias = bias.map((b, i) => clamp(b + (raw[i] - b) * 0.03, -BIAS_MAX, BIAS_MAX));
-        biasLearned = now;
-      }
+      if (now - stillSince > STILL_MS) bias = bias.map((b, i) => clamp(b + (raw[i] - b) * 0.03, -BIAS_MAX, BIAS_MAX));
     } else stillSince = 0;
     const w = raw.map((v, i) => v - bias[i]);
-
-    // Grip: whichever device axis lies most horizontal is "right" (portrait, landscape, flat or upright).
+    // 쥔 방향 자동: 가장 수평에 가까운 기기 축이 "오른쪽"(세로·가로 그립, 윗면·뒷면 가리키기 모두)
     const hx = 1 - up[0] * up[0], hy = 1 - up[1] * up[1];
     if (rightAxis === 'x' && hy > hx + 0.25) rightAxis = 'y';
     else if (rightAxis === 'y' && hx > hy + 0.25) rightAxis = 'x';
     let rv = rightAxis === 'x' ? [1, 0, 0] : [0, up[0] > 0 ? -1 : 1, 0];
     const d = dot(rv, up); rv = rv.map((c, i) => c - d * up[i]);
     const rn = norm(rv) || 1; rv = rv.map((c) => c / rn);
-
-    const yaw = dead(dot(w, up));    // + = turning left
-    const pitch = dead(dot(w, rv));  // + = pointing up
-
-    // Absolute "point at the TV" mode: integrate heading and tilt, then map them to the screen
-    // with the TV corners the user registered. Angles keep integrating during the press freeze.
-    yawA += dot(w, up) * dt; pitchA += dot(w, rv) * dt;
-    { const A0 = aim(); aimHist.push({ t: now, h: A0.h, e: A0.e, src: A0.src }); if (aimHist.length > 120) aimHist.shift(); }
-    if (settings.point === 'abs' && absCal) { absUpdate(now); return; }
+    const yaw = dead(dot(w, up)), pitch = dead(dot(w, rv));   // + = 왼쪽으로, + = 위로
     if (now < freezeUntil) return;
-
-    // 1. Speed curve: slow, careful moves get finer control; quick sweeps travel farther.
-    const speed = Math.hypot(yaw, pitch);
-    const gain = settings.accel ? 0.45 + 0.75 * clamp((speed - 3) / 60, 0, 1) : 1;
-    const pxPerDeg = (W / settings.sens) * gain;
-    // 2. Clamping the raw point at the edge re-anchors it: turn back and the cursor leaves the edge at once.
-    const nx = rx + (settings.invX ? 1 : -1) * yaw * dt * pxPerDeg;
-    const ny = ry + (settings.invY ? 1 : -1) * pitch * dt * pxPerDeg;
-    rx = clamp(nx, 0, W); ry = clamp(ny, 0, H);
-    moveCursor(nx !== rx || ny !== ry, now);
-  }
-  function moveCursor(atEdge, now) {
-    x = fx.filter(rx, now / 1000); y = fy.filter(ry, now / 1000);
-    // While drawing, don't scrub ink along the screen edge; tell the hand once with a buzz and an edge glow.
+    // 쓰는 칸 한 변 = settings.span 도. 가속 없음(글자 모양이 그대로 나오게).
+    const k = dt / settings.span;
+    const nx = rx - yaw * k, ny = ry - pitch * k;
+    rx = clamp(nx, 0.02, 0.98); ry = clamp(ny, 0.02, 0.98);
+    const atEdge = nx !== rx || ny !== ry;
+    cx = fx.filter(rx, now / 1000); cy = fy.filter(ry, now / 1000);
     if (penDown) {
-      if (atEdge) { if (!edgeHit) { edgeHit = true; edgeCount++; buzz(40); edgeGlow(); toast('커서가 TV 화면 밖을 가리켜요. TV 가운데를 가리키고 두 번 톡 하면 다시 맞춰져요', 3000); } }
-      else { edgeHit = false; addPoint(x, y); }
+      if (atEdge && !edgeHit) { edgeHit = true; buzz(30); toast('칸 끝에 닿았어요. 조금 작게 쓰거나 설정에서 감도를 키우세요', 2600); }
+      else if (!atEdge) edgeHit = false;
+      addPoint(cx, cy, now);
     }
   }
-  function startCalib() {
-    calib = { until: performance.now() + 1800, sum: [0, 0, 0], n: 0 };
-    $('#calibBox').hidden = false;
-  }
+  function startCalib() { calib = { until: performance.now() + 1800, sum: [0, 0, 0], n: 0 }; $('#calibBox').hidden = false; }
   function finishCalib() {
     const c = calib; calib = null; $('#calibBox').hidden = true;
-    if (c && c.n > 20) { bias = c.sum.map((v) => clamp(v / c.n, -BIAS_MAX, BIAS_MAX)); biasLearned = performance.now(); }
-    centerCursor(); fx.reset(x); fy.reset(y); buzz(30);
-    if (settings.point === 'abs') startCorners(!!loadSpan()); else showHint();
-  }
-  // ---- TV corner registration ----
-  const CORNER_TEXT = {
-    tl: ['TV 화면 왼쪽 위 모서리를 가리키세요', '빨간 점을 폰으로 겨눈 채 화면을 톡 누르세요. (1/2)'],
-    br: ['이번엔 오른쪽 아래 모서리를 가리키세요', '빨간 점을 겨누고 화면을 톡 누르세요. (2/2)'],
-    center: ['TV 화면 가운데를 가리키세요', '지난번에 맞춘 TV 크기를 그대로 써요. 가운데를 겨누고 톡 누르세요.'],
-  };
-  function startCorners(useSaved) {
-    const sp = useSaved ? loadSpan() : null;
-    if (sp && sp.axis) pointAxis = sp.axis;      // fix the grip now so the pre-tap samples use it
-    cornerStep = useSaved ? 'center' : 'tl'; showCornerStep();
-  }
-  function showCornerStep() {
-    const box = $('#cornerBox'), t = $('#cornerTarget');
-    // Keep the tool strip out of the way while aiming at the corners.
-    if (!cornerStep) { box.hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } showHint(); return; }
-    hideHint(); toolsEl.hidden = true;
-    box.hidden = false;
-    $('#cornerTitle').textContent = CORNER_TEXT[cornerStep][0];
-    $('#cornerSub').textContent = CORNER_TEXT[cornerStep][1];
-    const pos = { tl: ['22px', '22px'], br: [`calc(100% - 22px)`, `calc(100% - 22px)`], center: ['50%', '50%'] }[cornerStep];
-    t.style.left = pos[0]; t.style.top = pos[1];
-    $('#cornerRedo').hidden = cornerStep !== 'center';
-    $('#cornerSkip').hidden = cornerStep !== 'tl';
-  }
-  function cornerTap() {
-    buzz(30);
-    const A = preTapAim();
-    if (cornerStep === 'tl') { pointAxis = axisGuess; tlMark = [A.h, A.e, A.src]; cornerStep = 'br'; }
-    else if (cornerStep === 'br') {
-      if (tlMark[2] !== A.src) { toast('센서 신호가 바뀌었어요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
-      const tl = tlMark, sx = A.h - tl[0], sy = A.e - tl[1];
-      if (Math.abs(sx) < 4 || Math.abs(sy) < 2) { toast('두 모서리가 너무 가까워요. 왼쪽 위부터 다시 해 주세요'); cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
-      // The tap itself sits 22px inside each corner; stretch the span so the edges land on the screen edges.
-      const kx = W / (W - 44), ky = H / (H - 44);
-      const cx = tl[0] + sx / 2, cy = tl[1] + sy / 2;
-      setCal(cx, cy, sx * kx, sy * ky, A.src); saveSpan({ sx: sx * kx, sy: sy * ky, src: A.src, axis: pointAxis });
-      cornerStep = null; toast('TV 크기를 맞췄어요'); maybeAutoTrain();
-    } else if (cornerStep === 'center') {
-      const sp = loadSpan();
-      if (!sp || sp.src !== A.src) { cornerStep = 'tl'; pointAxis = null; showCornerStep(); return; }
-      setCal(A.h, A.e, sp.sx, sp.sy, A.src);
-      cornerStep = null; toast('가운데를 맞췄어요');
-    }
-    showCornerStep();
-  }
-  function setCal(cx, cy, sx, sy, src) {
-    absCal = { hL: cx - sx / 2, hR: cx + sx / 2, eT: cy - sy / 2, eB: cy + sy / 2, src: src || aim().src };
-    fx.reset(); fy.reset();
-  }
-  // Skip corners: assume a typical living-room view (TV about 34° wide, 19° tall) centred where the phone points now.
-  // The trace calibration then corrects size and tilt from the user's own handwriting.
-  $('#cornerSkip').onclick = (e) => {
-    e.stopPropagation();
-    pointAxis = pointAxis || axisGuess;
-    const A = preTapAim(); setCal(A.h, A.e, 34, -19, A.src);
-    saveSpan({ sx: 34, sy: -19, src: A.src, axis: pointAxis });
-    cornerStep = null; showCornerStep(); toast('기본 크기로 시작해요. 이어서 따라 쓰기로 크기를 맞춰요', 3000);
-    maybeAutoTrain();
-  };
-  function maybeAutoTrain() { if (!fitInfo) setTimeout(() => { if (!trainer && !cornerStep && absCal) startTrainer(); }, 1200); }
-  $('#cornerRedo').onclick = () => { cornerStep = 'tl'; absCal = null; pointAxis = null; showCornerStep(); };
-
-  // In pointing mode "center" means: I am aiming at the TV's middle right now. Shift the map to match.
-  function centerCursor() {
-    if (settings.point === 'abs' && absCal) {
-      const sx = absCal.hR - absCal.hL, sy = absCal.eB - absCal.eT, A = aim();
-      if (A.src === absCal.src) { setCal(A.h, A.e, sx, sy, A.src); fit.t = [0, 0]; }
-    }
-    rx = W / 2; ry = H / 2; x = rx; y = ry; fx.reset(x); fy.reset(y);
+    if (c && c.n > 20) bias = c.sum.map((v) => clamp(v / c.n, -BIAS_MAX, BIAS_MAX));
+    rx = ry = cx = cy = 0.5; fx.reset(0.5); fy.reset(0.5); buzz(30);
+    toast('준비됐어요. 엄지로 누른 채 오른쪽 칸에 크게 써 보세요', 3000);
   }
 
-  // ---------- trace calibration (따라 쓰기 보정) ----------
-  // The user traces reference shapes. We pair their raw aim (screen fractions, before correction) with the
-  // reference, fit a 2x2 linear correction around the screen center (speed per axis, axis tilt, shear) by
-  // least squares, and pick the smoothing strength from how much their line shakes. The sums behind the fit
-  // are kept on the phone and decay a little per session, so each round refines the last.
-  let trainer = null;
-  const FIT_KEY = 'airboard.fit';
-  const ident = () => ({ m: [[1, 0], [0, 1]], t: [0, 0] });
-  let fit = ident();
-  function loadFit() {
-    try { const f = JSON.parse(localStorage.getItem(FIT_KEY) || 'null'); if (f && f.m) { fit = { m: f.m, t: [0, 0] }; return f; } } catch (e) {}
-    return null;
-  }
-  let fitInfo = loadFit();
-  function applyFit(fxv, fyv) {
-    if (!settings.useFit) return [fxv, fyv];
-    const u = fxv - 0.5, v = fyv - 0.5;
-    return [0.5 + fit.m[0][0] * u + fit.m[0][1] * v + fit.t[0], 0.5 + fit.m[1][0] * u + fit.m[1][1] * v + fit.t[1]];
-  }
-  const SHAPES = [
-    { key: 'h', name: '가로선', tip: '왼쪽 점에서 오른쪽 점까지 가로선을 따라 그리세요' },
-    { key: 'v', name: '1', tip: '위에서 아래로 숫자 1을 따라 그리세요' },
-    { key: 'o', name: '동그라미', tip: '맨 위 점에서 시작해 시계 방향으로 동그라미를 따라 그리세요' },
-  ];
-  const REPS = 3;
-  function shapePoints(key, n = 48) {
-    // in screen fractions; the circle is round in pixels
-    const pts = [];
-    if (key === 'h') for (let i = 0; i < n; i++) pts.push([0.25 + 0.5 * i / (n - 1), 0.62]);
-    else if (key === 'v') for (let i = 0; i < n; i++) pts.push([0.5, 0.36 + 0.54 * i / (n - 1)]);
-    else { const r = 0.26 * H; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * i / (n - 1); pts.push([0.5 + r * Math.cos(a) / W, 0.63 + r * Math.sin(a) / H]); } }
-    return pts;
-  }
-  function drawGuide() {
-    const sh = SHAPES[trainer.step % SHAPES.length], g = shapePoints(sh.key, 96);
-    lctx.save();
-    lctx.strokeStyle = 'rgba(59,116,255,.22)'; lctx.lineWidth = Math.max(10, 0.03 * H); lctx.lineCap = 'round'; lctx.lineJoin = 'round';
-    lctx.beginPath(); g.forEach((q, i) => (i ? lctx.lineTo(q[0] * W, q[1] * H) : lctx.moveTo(q[0] * W, q[1] * H))); lctx.stroke();
-    lctx.fillStyle = 'rgba(224,69,58,.85)';
-    lctx.beginPath(); lctx.arc(g[0][0] * W, g[0][1] * H, 9, 0, Math.PI * 2); lctx.fill();
-    lctx.fillStyle = 'rgba(42,157,85,.85)';
-    if (sh.key !== 'o') { lctx.beginPath(); lctx.arc(g[g.length - 1][0] * W, g[g.length - 1][1] * H, 9, 0, Math.PI * 2); lctx.fill(); }
-    if (trainer.last) {
-      lctx.strokeStyle = 'rgba(31,36,51,.35)'; lctx.lineWidth = 3;
-      lctx.beginPath(); trainer.last.forEach((q, i) => (i ? lctx.lineTo(q[0] * W, q[1] * H) : lctx.moveTo(q[0] * W, q[1] * H))); lctx.stroke();
-    }
-    lctx.restore();
-  }
-  function resample(pts, n) {
-    const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot((pts[i][0] - pts[i - 1][0]) * W, (pts[i][1] - pts[i - 1][1]) * H));
-    const total = L[L.length - 1]; if (total < 1) return null;
-    const out = []; let j = 0;
-    for (let k = 0; k < n; k++) {
-      const d = total * k / (n - 1);
-      while (j < L.length - 2 && L[j + 1] < d) j++;
-      const seg = L[j + 1] - L[j] || 1, t = (d - L[j]) / seg;
-      out.push([pts[j][0] + (pts[j + 1][0] - pts[j][0]) * t, pts[j][1] + (pts[j + 1][1] - pts[j][1]) * t]);
-    }
-    return out;
-  }
-  const pxErr = (a, b) => Math.hypot((a[0] - b[0]) * W, (a[1] - b[1]) * H);
-  function matchShape(key, raw) {
-    const N = 48, u = resample(raw, N); if (!u) return null;
-    let best = null;
-    const cand = [];
-    if (key === 'o') {
-      const base = shapePoints('o', N + 1).slice(0, N);   // closed loop without the repeated end point
-      // A circle looks the same rotated, so searching start offsets would hide axis tilt. Keep the instructed start (top dot).
-      for (const dir of [1, -1]) for (const off of [0]) {
-        const tpl = []; for (let i = 0; i < N; i++) tpl.push(base[((off + dir * i) % N + N) % N]);
-        cand.push(tpl);
-      }
-    } else { const t = shapePoints(key, N); cand.push(t, t.slice().reverse()); }
-    // compare after removing the overall offset, so a shifted but well-shaped trace still pairs point to point
-    const mean = (a) => a.reduce((s, q) => [s[0] + q[0] / a.length, s[1] + q[1] / a.length], [0, 0]);
-    const mu = mean(u);
-    for (const tpl of cand) {
-      const mt = mean(tpl); let e = 0;
-      for (let i = 0; i < N; i++) e += pxErr([u[i][0] - mu[0], u[i][1] - mu[1]], [tpl[i][0] - mt[0], tpl[i][1] - mt[1]]);
-      if (!best || e < best.e) best = { e, tpl };
-    }
-    return { u, t: best.tpl };
-  }
-  function shakeOf(raw) {
-    if (raw.length < 9) return 0;
-    let s2 = 0, n = 0;
-    for (let i = 3; i < raw.length - 3; i++) {
-      let ax = 0, ay = 0; for (let j = -3; j <= 3; j++) { ax += raw[i + j][0]; ay += raw[i + j][1]; }
-      s2 += pxErr(raw[i], [ax / 7, ay / 7]) ** 2; n++;
-    }
-    return Math.sqrt(s2 / n);
-  }
-  function startTrainer() {
-    if (mode !== 'air' || settings.point !== 'abs' || !absCal) { toast('먼저 에어펜으로 시작해서 TV 모서리를 맞춰 주세요', 3000); return; }
-    trainer = { step: 0, pairs: [], shakes: [], raw: [], last: null };
-    $('#menu').hidden = true; $('#trainBox').hidden = false; toolsEl.hidden = true; hideHint();
-    showTrainer(); liveDirty = true;
-  }
-  function showTrainer() {
-    const sh = SHAPES[trainer.step % SHAPES.length];
-    $('#trainTitle').textContent = `${sh.tip} (${trainer.step + 1}/${SHAPES.length * REPS})`;
-    $('#trainSub').textContent = '누른 채 폰을 움직여 따라 그리고 손을 떼세요. 빨간 점이 시작이에요.';
-    liveDirty = true;
-  }
-  function trainerStrokeEnd() {
-    const now = performance.now();
-    const raw = trainer.raw.filter((q) => q[2] < now - END_TRIM_MS);
-    const sh = SHAPES[trainer.step % SHAPES.length];
-    if (raw.length < 10) { toast('선이 너무 짧아요. 누른 채로 끝까지 따라 그려 주세요'); return; }
-    const m = matchShape(sh.key, raw);
-    if (!m) { toast('다시 한 번 그려 주세요'); return; }
-    for (let i = 0; i < m.u.length; i++) trainer.pairs.push([m.u[i], m.t[i]]);
-    trainer.shakes.push(shakeOf(raw));
-    trainer.last = raw.map((q) => applyFit(q[0], q[1]));
-    buzz(25);
-    trainer.step++;
-    if (trainer.step >= SHAPES.length * REPS) finishTrainer(); else showTrainer();
-  }
-  function solveFit(S) {
-    // S.xx: 3x3 sums of [u v 1]^T[u v 1]; S.xy: 3x2 sums of [u v 1]^T[tu tv]  (all centered on 0.5)
-    const A = S.xx.map((r) => r.slice());
-    const sol = [];
-    for (let c = 0; c < 2; c++) {
-      const b = S.xy.map((r) => r[c]);
-      const M = A.map((r, i) => [...r, b[i]]);
-      for (let i = 0; i < 3; i++) {
-        let piv = i; for (let k = i + 1; k < 3; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
-        [M[i], M[piv]] = [M[piv], M[i]];
-        if (Math.abs(M[i][i]) < 1e-9) return null;
-        for (let k = 0; k < 3; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 4; j++) M[k][j] -= f * M[i][j]; }
-      }
-      sol.push([M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]]);
-    }
-    return sol;   // sol[c] = [a, b, offset] for output c
-  }
-  function finishTrainer() {
-    roundPairs = trainer.pairs.slice();
-    const prev = (() => { try { return JSON.parse(localStorage.getItem(FIT_KEY) || 'null'); } catch (e) { return null; } })();
-    // Previous rounds count a bit less each time, so the fit follows how the user writes now.
-    const S = { xx: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], xy: [[0, 0], [0, 0], [0, 0]], n: 0 };
-    if (prev && prev.S) { const k = 0.6; S.xx = prev.S.xx.map((r) => r.map((v) => v * k)); S.xy = prev.S.xy.map((r) => r.map((v) => v * k)); S.n = prev.S.n * k; }
-    // Ridge toward "no correction" so a lopsided round can't make the pen wild.
-    const lam = 0.02 * (trainer.pairs.length + S.n) * 0.05;
-    S.xx[0][0] += lam; S.xx[1][1] += lam; S.xy[0][0] += lam; S.xy[1][1] += lam;
-    let before = 0, after = 0;
-    for (const [u, t] of trainer.pairs) {
-      const a = [u[0] - 0.5, u[1] - 0.5, 1], b = [t[0] - 0.5, t[1] - 0.5];
-      for (let i = 0; i < 3; i++) { for (let j = 0; j < 3; j++) S.xx[i][j] += a[i] * a[j]; for (let c = 0; c < 2; c++) S.xy[i][c] += a[i] * b[c]; }
-      S.n++;
-    }
-    const sol = solveFit(S);
-    const shake = trainer.shakes.reduce((a, b) => a + b, 0) / trainer.shakes.length;
-    trainer = null; $('#trainBox').hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } liveDirty = true;
-    if (!sol) { toast('보정 값을 계산하지 못했어요. 한 번 더 해 주세요', 3500); return; }
-    const m = [[sol[0][0], sol[0][1]], [sol[1][0], sol[1][1]]];
-    const det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
-    if (!(det > 0.15 && det < 6)) { toast('따라 그린 선이 정답과 너무 달라 보정을 저장하지 않았어요. 다시 해 주세요', 4000); return; }
-    // error before / after, measured on this round's own pairs (offset removed: re-centering handles offset)
-    const newFit = { m, t: [sol[0][2], sol[1][2]] };
-    const errOf = (F) => {
-      let e = 0, n = 0;
-      for (const [u, t] of roundPairs) { const uu = u[0] - 0.5, vv = u[1] - 0.5; const p = [0.5 + F.m[0][0] * uu + F.m[0][1] * vv + F.t[0], 0.5 + F.m[1][0] * uu + F.m[1][1] * vv + F.t[1]]; e += pxErr(p, t); n++; }
-      return e / n;
-    };
-    before = errOf(fit.m ? { m: fit.m, t: [0, 0] } : ident()); after = errOf(newFit);
-    fit = { m, t: newFit.t };   // offset is used for this session only; double-tap re-centering resets it
-    settings.useFit = true;
-    // Shake decides smoothing: steadier hands get a livelier pen.
-    settings.smooth = shake < 1.2 ? 2 : shake < 2.5 ? 3 : 4; applySmooth();
-    saveSettings();
-    fitInfo = { m, S, rounds: ((prev && prev.rounds) || 0) + 1, shake, before, after, at: Date.now() };
-    try { localStorage.setItem(FIT_KEY, JSON.stringify(fitInfo)); } catch (e) {}
-    const sx = Math.hypot(m[0][0], m[1][0]), sy = Math.hypot(m[0][1], m[1][1]), rot = Math.atan2(m[1][0], m[0][0]) * R2D;
-    toast(`보정 완료 (${fitInfo.rounds}번째). 정답과 평균 차이 ${before.toFixed(0)}px → ${after.toFixed(0)}px. 가로 ${sx.toFixed(2)}배, 세로 ${sy.toFixed(2)}배, 기울기 ${rot.toFixed(1)}°, 떨림 보정 ${SMOOTH_LABEL[settings.smooth]}`, 7000);
-    showHint();
-  }
-  let roundPairs = [];
-
-  // ---------- 3. touch: draw + gestures ----------
-  const stage = $('#stage');
-  const active = new Map();          // pointerId -> {x0, y0, t0, x, y}
-  let touchStart = null;             // first finger of the current touch
-  let multi = false, lastTapAt = 0, tapTimer = 0, tapCount = 0;
-
-  // Convert a screen-space swipe into the phone's own portrait frame, so "up" means toward the phone's top
-  // even when the board is locked to landscape and the phone is held upright.
-  function toGrip(dx, dy) {
-    const a = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * Math.PI / 180;
-    return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
-  }
-
-  stage.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (cornerStep) { if (!e.isPrimary) return; cornerTap(); return; }
-    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
-    const now = performance.now();
-    active.set(e.pointerId, { x0: e.clientX, y0: e.clientY, t0: now, x: e.clientX, y: e.clientY });
-    if (active.size === 1) {
-      multi = false; touchStart = active.get(e.pointerId);
-      if (mode === 'finger') { x = e.clientX; y = e.clientY; beginStroke(x, y); }
-      else { freezeUntil = now + START_FREEZE_MS; rx = x; ry = y; fx.reset(x); fy.reset(y); beginStroke(x, y); buzz(8); }
-    } else if (active.size === 2) {
-      multi = true; cancelStroke();      // two fingers: not drawing
-    }
-  });
-  stage.addEventListener('pointermove', (e) => {
-    const a = active.get(e.pointerId); if (!a) return;
-    a.x = e.clientX; a.y = e.clientY;
-    if (multi) return;
-    if (mode === 'finger') {
-      if (!penDown) return;
-      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      for (const ev of (list.length ? list : [e])) addPoint(ev.clientX, ev.clientY);
-      x = e.clientX; y = e.clientY; return;
-    }
-    // Air mode: a quick finger slide right after touch-down is a swipe, not a stroke.
-    if (penDown && performance.now() - a.t0 < SWIPE_MS && Math.hypot(a.x - a.x0, a.y - a.y0) > SWIPE_MIN) {
-      cancelStroke(); a.swipe = true;
-    }
-  });
-  function release(e) {
-    const a = active.get(e.pointerId); if (!a) return;
-    active.delete(e.pointerId);
-    const now = performance.now();
-    if (multi) {
-      if (active.size === 0) {
-        multi = false;
-      }
-      return;
-    }
-    if (active.size) return;
-    if (mode === 'finger') { endStroke(false); return; }
-
-    if (a.swipe) { doSwipe(a.x - a.x0, a.y - a.y0); freezeUntil = now + START_FREEZE_MS; return; }
-    const isTap = now - a.t0 < TAP_MS && Math.hypot(a.x - a.x0, a.y - a.y0) < TAP_MOVE;
-    if (isTap) {
-      // A tap is a command, not a dot: drop the would-be stroke and count taps.
-      cancelStroke();
-      tapCount = now - lastTapAt < DTAP_GAP ? tapCount + 1 : 1; lastTapAt = now;
-      clearTimeout(tapTimer);
-      if (tapCount === 2) tapTimer = setTimeout(() => { if (tapCount === 2) { tapCount = 0; centerCursor(); buzz(30); pulse(); } }, DTAP_GAP);
-    } else {
-      endStroke(true);
-    }
-    freezeUntil = now + START_FREEZE_MS;
-  }
-  stage.addEventListener('pointerup', release);
-  stage.addEventListener('pointercancel', release);
-  stage.addEventListener('contextmenu', (e) => e.preventDefault());
-
-  function doSwipe(dx, dy) {
-    const [gx, gy] = toGrip(dx, dy);
-    if (Math.abs(gx) > Math.abs(gy)) {
-      penIdx = (penIdx + (gx > 0 ? 1 : PENS.length - 1)) % PENS.length;
-      setPen(); buzz(pen().eraser ? 160 : Array(penIdx + 1).fill(35).flatMap((v) => [v, 60]));
-    } else if (gy < 0) {
-      undo(); buzz([20, 50, 20]);
-    } else {
-      sizeIdx = (sizeIdx + 1) % SIZES.length; setPen(); buzz(20 + sizeIdx * 40);
-    }
-  }
-
-  // ---------- pen state + TV feedback ----------
-  let flashTimer = 0;
-  function pulse() {
-    const px = Math.max(26, strokeWidth() * H + 18);
-    flashEl.style.width = flashEl.style.height = px + 'px';
-    flashEl.style.transform = `translate(${x - px / 2}px, ${y - px / 2}px)`;
-    flashEl.style.setProperty('--c', pen().c);
-    flashEl.classList.toggle('eraser', !!pen().eraser);
-    flashEl.classList.add('show');
-    clearTimeout(flashTimer); flashTimer = setTimeout(() => flashEl.classList.remove('show'), 350);
-  }
-  function setPen() {
-    cursorEl.style.setProperty('--c', pen().eraser ? '#8a93a8' : pen().c);
-    cursorEl.classList.toggle('eraser', !!pen().eraser);
-    pulse(); paintTools(); saveSettings();
-  }
-  function undo() { strokes.pop(); redrawBase(); }
-
-  // ---------- menu ----------
-  const penBtns = $('#penBtns'), toolsEl = $('#tools');
-  PENS.forEach((p, i) => {
-    const b = document.createElement('button'); b.className = 'tb';
-    b.setAttribute('aria-label', p.name); b.title = p.name;
-    const s = document.createElement('span'); s.className = 'sw' + (p.eraser ? ' eraser' : ''); s.style.setProperty('--c', p.c);
-    b.appendChild(s); b.onclick = () => { penIdx = i; setPen(); buzz(15); }; penBtns.appendChild(b);
-  });
-  $('#tSize').onclick = () => { sizeIdx = (sizeIdx + 1) % SIZES.length; setPen(); buzz(15); };
-  $('#tUndo').onclick = () => { undo(); buzz(15); };
-  $('#tCenter').onclick = () => { centerCursor(); pulse(); buzz(30); };
-  $('#tSettings').onclick = () => { paintMenu(); $('#menu').hidden = false; };
-  $('#tHide').onclick = () => {
-    const r = toolsEl.getBoundingClientRect(), show = $('#tShow');
-    toolsEl.hidden = true; show.hidden = false;
-    show.style.left = clamp(r.left, 0, W - 48) + 'px'; show.style.top = clamp(r.top, 0, H - 48) + 'px';
-  };
-  $('#tShow').onclick = () => { toolsEl.hidden = false; $('#tShow').hidden = true; placeTools(); };
-
-  // Tool strip: drag to move, -/+ to resize. Position (as a share of the screen) and size are remembered on this phone.
-  const layout = { x: null, y: null, s: 1 };
-  try { Object.assign(layout, JSON.parse(localStorage.getItem('airboard.tools') || '{}')); } catch (e) {}
-  const saveLayout = () => { try { localStorage.setItem('airboard.tools', JSON.stringify(layout)); } catch (e) {} };
-  function placeTools() {
-    if (toolsEl.hidden) return;
-    toolsEl.style.setProperty('--s', layout.s);
-    // Add columns when the strip would not fit the screen height, so no button is ever cut off.
-    let cols = 2; toolsEl.style.setProperty('--cols', cols);
-    while (toolsEl.scrollHeight > H - 8 && cols < 6) toolsEl.style.setProperty('--cols', ++cols);
-    const r = toolsEl.getBoundingClientRect();
-    let px = layout.x === null ? W - r.width - 8 : layout.x * W;
-    let py = layout.y === null ? (H - r.height) / 2 : layout.y * H;
-    px = clamp(px, 0, Math.max(0, W - r.width)); py = clamp(py, 0, Math.max(0, H - r.height));
-    toolsEl.style.left = px + 'px'; toolsEl.style.top = py + 'px';
-  }
-  function resizeTools(step) {
-    const r = toolsEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    layout.s = Math.round(clamp(layout.s + step, 0.7, 1.6) * 100) / 100;
-    layout.x = null; placeTools();
-    const n = toolsEl.getBoundingClientRect();     // grow or shrink around the strip's center
-    layout.x = (cx - n.width / 2) / W; layout.y = (cy - n.height / 2) / H;
-    placeTools(); saveLayout(); buzz(15);
-  }
-  $('#tSmaller').onclick = () => resizeTools(-0.15);
-  $('#tBigger').onclick = () => resizeTools(0.15);
-  const mover = $('#tMove');
-  let drag = null;
-  mover.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    const r = toolsEl.getBoundingClientRect();
-    drag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height };
-    try { mover.setPointerCapture(e.pointerId); } catch (_) {}
-    mover.classList.add('dragging');
-  });
-  mover.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const px = clamp(e.clientX - drag.dx, 0, Math.max(0, W - drag.w)), py = clamp(e.clientY - drag.dy, 0, Math.max(0, H - drag.h));
-    toolsEl.style.left = px + 'px'; toolsEl.style.top = py + 'px';
-    layout.x = px / W; layout.y = py / H;
-  });
-  const endDrag = (e) => { if (!drag || e.pointerId !== drag.id) return; drag = null; mover.classList.remove('dragging'); saveLayout(); };
-  mover.addEventListener('pointerup', endDrag);
-  mover.addEventListener('pointercancel', endDrag);
-  function paintTools() {
-    [...penBtns.children].forEach((b, i) => b.classList.toggle('on', i === penIdx));
-    const dot = $('#tSizeDot'); dot.style.width = dot.style.height = (8 + sizeIdx * 7) + 'px';
-    $('#tSize').title = '굵기: ' + SIZES[sizeIdx].name;
-  }
-  function paintMenu() {
-    $('#sens').value = settings.sens; $('#sensVal').textContent = settings.sens + '°';
-    $('#smooth').value = settings.smooth; $('#smoothVal').textContent = SMOOTH_LABEL[settings.smooth];
-    $('#fitText').textContent = fitInfo ? `따라 쓰기 보정 ${fitInfo.rounds}번 함 · 최근 평균 차이 ${Math.round(fitInfo.before)}px → ${Math.round(fitInfo.after)}px` : '아직 따라 쓰기 보정을 하지 않았어요.';
-    for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag', 'useFit']) $('#' + k).checked = !!settings[k];
-    $('#ptAbs').classList.toggle('on', settings.point === 'abs'); $('#ptRel').classList.toggle('on', settings.point !== 'abs');
-    $('#modeAir').classList.toggle('on', mode === 'air'); $('#modeFinger').classList.toggle('on', mode === 'finger');
-    const bmag = Math.hypot(...bias);
-    $('#diag').textContent = `센서 상태: 받은 신호 ${motionSeen}개, 유효 ${motionValid}개 · 권한 ${permResult} · 미리보기 안 ${inFrame ? '예' : '아니오'} · https ${window.isSecureContext ? '예' : '아니오'}`;
-    $('#calib').textContent = mode === 'air'
-      ? (biasLearned ? `자이로 자동 보정됨 (치우침 ${bmag.toFixed(2)}°/초). 폰을 1초쯤 가만히 두면 다시 맞춰져요.` : '폰을 1초쯤 가만히 두면 자이로 치우침을 자동으로 맞춰요.')
-      : '';
-  }
-  $('#mClose').onclick = () => { $('#menu').hidden = true; };
-  let clearTimer = 0;
-  $('#tClear').onclick = (e) => {
-    const b = e.currentTarget;
-    if (!b.classList.contains('armed')) {
-      b.classList.add('armed'); buzz([20, 40, 20]); toast('한 번 더 누르면 모두 지워요');
-      clearTimeout(clearTimer); clearTimer = setTimeout(() => b.classList.remove('armed'), 2500); return;
-    }
-    b.classList.remove('armed'); strokes.length = 0; redrawBase(); buzz(120); toast('모두 지웠어요');
-  };
-  $('#sens').oninput = (e) => { settings.sens = +e.target.value; saveSettings(); paintMenu(); };
-  $('#smooth').oninput = (e) => { settings.smooth = +e.target.value; applySmooth(); saveSettings(); paintMenu(); };
-  $('#ptAbs').onclick = () => { settings.point = 'abs'; saveSettings(); paintMenu(); if (!absCal && mode === 'air') { $('#menu').hidden = true; startCorners(!!loadSpan()); } };
-  $('#ptRel').onclick = () => { settings.point = 'rel'; saveSettings(); paintMenu(); };
-  $('#mCorners').onclick = () => { $('#menu').hidden = true; if (mode === 'air') { settings.point = 'abs'; saveSettings(); absCal = null; pointAxis = null; startCorners(false); } };
-  $('#mCalib').onclick = () => { $('#menu').hidden = true; if (mode === 'air') startCalib(); };
-  $('#mReset').onclick = () => { Object.assign(settings, DEFAULTS); applySmooth(); saveSettings(); paintMenu(); toast('추천 설정으로 되돌렸어요'); };
-  $('#mTrain').onclick = startTrainer;
-  $('#mFitReset').onclick = () => { try { localStorage.removeItem(FIT_KEY); } catch (e) {} fit = ident(); fitInfo = null; paintMenu(); toast('따라 쓰기 기록을 지웠어요'); };
-  $('#trainSkip').onclick = () => { if (!trainer) return; trainer.step++; if (trainer.step >= SHAPES.length * REPS) finishTrainer(); else showTrainer(); };
-  $('#trainStop').onclick = () => { if (!trainer) return; if (trainer.pairs.length >= 48 * 3) finishTrainer(); else { trainer = null; $('#trainBox').hidden = true; if ($('#tShow').hidden) { toolsEl.hidden = false; placeTools(); } liveDirty = true; toast('따라 쓰기 보정을 그만했어요'); showHint(); } };
-  for (const k of ['invX', 'invY', 'accel', 'haptic', 'tidy', 'diag', 'useFit']) $('#' + k).onchange = (e) => { settings[k] = e.target.checked; saveSettings(); };
-  $('#modeAir').onclick = () => { startAir(); paintMenu(); };
-  $('#modeFinger').onclick = () => { setMode('finger'); paintMenu(); };
-
-  // ---------- helpers ----------
-  let toastTimer = 0;
-  function toast(msg, ms = 2200) {
-    const t = $('#toast'); t.textContent = msg; t.style.opacity = '1';
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.style.opacity = '0'), ms);
-  }
-  let hintShown = false;
-  function showHint() {
-    hint.replaceChildren();
-    const add = (k, v) => { const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.textContent = v; hint.append(b, s); };
-    if (mode === 'air') {
-      const f = document.createElement('span'); f.className = 'full'; f.textContent = '화면을 누르고 있는 동안 그려져요'; hint.append(f);
-      add('좌우로 쓸기', '펜 색 · 지우개'); add('위로 쓸기', '되돌리기'); add('아래로 쓸기', '굵기');
-      add('두 번 톡톡', settings.point === 'abs' ? 'TV 가운데를 가리키고 하면 커서 다시 맞춤' : '커서 가운데로');
-    } else {
-      const f = document.createElement('span'); f.className = 'full'; f.textContent = '손가락으로 화면에 그려 보세요'; hint.append(f);
-    }
-    hint.hidden = false; hint.style.opacity = '1'; hintShown = true;
-  }
-  function hideHint() { if (hintShown) { hint.style.opacity = '0'; hintShown = false; } }
-
+  // ---------- 시작 ----------
   let wakeLock = null;
-  async function keepAwake() {
-    try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
-  }
+  async function keepAwake() { try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && mode) keepAwake(); });
-
-  // Board stays landscape (fills the 16:9 TV) while the phone is held upright like a remote.
   function goFullscreen(lock) {
-    const el = document.documentElement;
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    const el = document.documentElement, req = el.requestFullscreen || el.webkitRequestFullscreen;
     if (!req) return;
     try {
       const p = req.call(el, { navigationUI: 'hide' });
-      if (p && p.then) p.then(() => {
-        if (!lock) return;
-        try { screen.orientation.lock('landscape-primary').catch(() => screen.orientation.lock('landscape').catch(() => {})); } catch (e) {}
-      }).catch(() => {});
+      if (p && p.then) p.then(() => { if (lock) try { screen.orientation.lock('landscape-primary').catch(() => screen.orientation.lock('landscape').catch(() => {})); } catch (e) {} }).catch(() => {});
     } catch (e) {}
   }
-
-  function enterBoard() { $('#start').hidden = true; cursorEl.hidden = false; toolsEl.hidden = false; placeTools(); setPen(); keepAwake(); }
-  function setMode(m) {
-    mode = m;
-    if (m === 'finger') window.removeEventListener('devicemotion', onMotion);
-    showHint();
-  }
+  function enterBoard(m) { $('#start').hidden = true; toolsEl.hidden = false; mode = m; paintConv(); keepAwake(); if (m === 'finger') window.removeEventListener('devicemotion', onMotion); baseDirty = true; }
   let inFrame = false;
   try { inFrame = window.self !== window.top; } catch (e) { inFrame = true; }
-
   function showBanner(msg) { $('#bannerText').textContent = msg; $('#banner').hidden = false; }
   $('#bannerClose').onclick = () => { $('#banner').hidden = true; };
-  const FINGER_TIP = ' 지금은 손가락 모드예요. 손가락을 화면에 대고 움직이면 그려져요.';
   function fallback(why) {
-    enterBoard(); setMode('finger');
+    enterBoard('finger');
     const msg = {
-      frame: '이 Claude 미리보기 화면에서는 폰 움직임 센서가 막혀 있어 에어펜을 쓸 수 없어요. 에어펜은 일반 https 주소로 열어야 해요.',
-      denied: '움직임 센서 권한이 거부됐어요. 브라우저의 사이트 설정에서 동작 및 방향 센서를 허용한 뒤 다시 시작하세요.',
-      insecure: '이 주소는 https가 아니라서 브라우저가 움직임 센서를 막아요.',
-      silent: '이 브라우저에서 움직임 센서 값이 들어오지 않아요. 크롬이나 삼성 인터넷으로 열어 보세요.',
+      frame: '이 Claude 미리보기 화면에서는 폰 움직임 센서가 막혀 있어요. 에어펜은 일반 https 주소로 여세요.',
+      denied: '움직임 센서 권한이 거부됐어요. 사이트 설정에서 동작 및 방향 센서를 허용하세요.',
+      insecure: '이 주소는 https가 아니라서 움직임 센서가 막혀요.',
+      silent: '움직임 센서 값이 들어오지 않아요. 크롬이나 삼성 인터넷으로 열어 보세요.',
     }[why] || '움직임 센서를 켤 수 없었어요.';
-    showBanner(msg + FINGER_TIP);
+    showBanner(msg + ' 지금은 손가락으로 오른쪽 칸에 직접 쓰면 돼요.');
   }
   function startAir() {
-    goFullscreen(true);
-    $('#banner').hidden = true;
+    goFullscreen(true); $('#banner').hidden = true;
     if (!window.isSecureContext) { fallback('insecure'); return; }
     const needAsk = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
-    let ask;
-    try { ask = needAsk ? DeviceMotionEvent.requestPermission() : Promise.resolve('granted'); } catch (e) { ask = Promise.reject(e); }
-    // Some embedded views never answer the permission request; don't wait forever.
+    let ask; try { ask = needAsk ? DeviceMotionEvent.requestPermission() : Promise.resolve('granted'); } catch (e) { ask = Promise.reject(e); }
     const timeout = new Promise((res) => setTimeout(() => res('timeout'), 3000));
     Promise.race([ask, timeout]).then((res) => {
-      permResult = res;
       if (res !== 'granted') { fallback(inFrame ? 'frame' : res === 'denied' ? 'denied' : 'silent'); return; }
-      enterBoard(); setMode('air'); centerCursor(); startCalib();
+      enterBoard('air'); startCalib();
       window.addEventListener('devicemotion', onMotion);
       const valid = motionValid;
-      setTimeout(() => {
-        if (mode === 'air' && motionValid === valid) fallback(inFrame ? 'frame' : 'silent');
-      }, 2000);
-    }).catch(() => { permResult = 'error'; fallback(inFrame ? 'frame' : 'denied'); });
+      setTimeout(() => { if (mode === 'air' && motionValid === valid) fallback(inFrame ? 'frame' : 'silent'); }, 2000);
+    }).catch(() => fallback(inFrame ? 'frame' : 'denied'));
   }
-
   $('#btnAir').onclick = startAir;
-  $('#btnFinger').onclick = () => { goFullscreen(false); enterBoard(); setMode('finger'); };
+  $('#btnFinger').onclick = () => { goFullscreen(true); enterBoard('finger'); };
   if (!window.isSecureContext) $('#secureWarn').hidden = false;
   if (inFrame) $('#frameWarn').hidden = false;
 
-  // ---- on-screen diagnostics: what each stage sees, so a photo of the screen tells us where it stops ----
-  let lastCounts = { m: 0, mv: 0, o: 0, t: performance.now() }, rates = { m: 0, mv: 0, o: 0 };
+  // ---------- 진단 ----------
+  let lc = { m: 0, t: performance.now() }, mRate = 0;
   setInterval(() => {
-    const now = performance.now(), dt = (now - lastCounts.t) / 1000;
-    rates = { m: (motionSeen - lastCounts.m) / dt, mv: (motionValid - lastCounts.mv) / dt, o: (oriCount - lastCounts.o) / dt };
-    lastCounts = { m: motionSeen, mv: motionValid, o: oriCount, t: now };
-    const el = $('#diagPanel');
-    el.hidden = !settings.diag || !mode || !!trainer;
-    if (el.hidden) return;
-    const f = (v, n = 1) => (v == null || isNaN(v) ? '-' : Number(v).toFixed(n));
-    const A = aim();
-    const stage = calib ? '영점 맞추는 중' : cornerStep === 'tl' ? '모서리 1/2 (왼쪽 위)' : cornerStep === 'br' ? '모서리 2/2 (오른쪽 아래)' : cornerStep === 'center' ? '가운데 맞추기' : mode === 'finger' ? '손가락 모드' : settings.point === 'abs' ? (absCal ? '가리키기 사용 중' : '모서리 미등록') : '마우스 방식';
-    const lines = [
-      `단계 ${stage}`,
-      `신호/초 움직임 ${f(rates.m, 0)} (유효 ${f(rates.mv, 0)}) · 방향 ${f(rates.o, 0)}`,
-      `방향 α${f(ori && ori.a)} β${f(ori && ori.b)} γ${f(ori && ori.g)}  축 ${(pointAxis || axisGuess)[1] ? '윗면' : '뒷면'}${pointAxis ? '' : '(추정)'}`,
-      `조준 가로 ${f(A.h)}° 세로 ${f(A.e)}° [${A.src === 'ori' ? '방향값' : '자이로'}]  영점 ${bias.map((b) => f(b, 2)).join(',')}`,
-      `따라쓰기 ${settings.useFit && fitInfo ? `가로×${Math.hypot(fit.m[0][0], fit.m[1][0]).toFixed(2)} 세로×${Math.hypot(fit.m[0][1], fit.m[1][1]).toFixed(2)} 기울기 ${(Math.atan2(fit.m[1][0], fit.m[0][0]) * R2D).toFixed(1)}°` : '없음'}${trainer ? `  진행 ${trainer.step}/${SHAPES.length * REPS}` : ''}`,
-      absCal ? `TV 범위 가로 ${f(absCal.hL)}~${f(absCal.hR)} 세로 ${f(absCal.eT)}~${f(absCal.eB)} [${absCal.src === 'ori' ? '방향값' : '자이로'}]` : 'TV 범위 없음',
-      `커서 ${f(x, 0)},${f(y, 0)} / ${W}x${H}${lastAbs && lastAbs.edge ? '  화면 밖!' : ''}${lastAbs && lastAbs.mismatch ? '  신호 종류 바뀜!' : ''}`,
-      `누름 ${penDown ? '예' : '아니오'} · 지금 획 ${cur ? cur.pts.length : 0}점 · 저장된 획 ${strokes.length} · 끝 닿음 ${edgeCount}회`,
-    ];
-    el.textContent = lines.join('\n');
-  }, 250);
+    const now = performance.now(); mRate = (motionValid - lc.m) / ((now - lc.t) / 1000); lc = { m: motionValid, t: now };
+    const el = $('#diagPanel'); el.hidden = !settings.diag || !mode; if (el.hidden) return;
+    el.textContent = `${mode === 'air' ? '에어펜' : '손가락'} · 센서 ${mRate.toFixed(0)}/초 · 영점 ${bias.map((b) => b.toFixed(2)).join(',')}\n커서 ${cx.toFixed(2)},${cy.toFixed(2)} · 누름 ${penDown ? '예' : '아니오'} · 칸 획 ${padStrokes.length} · 글자 ${items.filter((i) => i.t === 'g').length}`;
+  }, 300);
 
-  window.addEventListener('resize', () => { resize(); placeTools(); });
+  window.addEventListener('resize', resize);
   resize(); requestAnimationFrame(frame);
-  window.airboard = {
-    strokes, get cursor() { return { x, y }; }, get mode() { return mode; },
-    get pen() { return { pen: PENS[penIdx].name, size: SIZES[sizeIdx].name }; }, get bias() { return bias.slice(); }, get absCal() { return absCal; }, get fit() { return fit; }, get trainStep() { return trainer ? trainer.step : null; },
-  };
+  window.airboard = { get items() { return items; }, get pad() { return padStrokes; }, get cursor() { return { x: cx, y: cy }; }, get mode() { return mode; }, geo, commit: commitChar };
 })();
 </script>
 
