@@ -43,6 +43,13 @@ body {
 #tools button:active { background: var(--accent); }
 #tools button.warn { background: var(--danger); }
 #tools button.on { background: var(--accent); }
+/* 세로 화면(AR 모드는 화면 회전 고정이 안 될 수 있음): 버튼 띠를 아래쪽 가로줄로 */
+#tools.row { top: auto; left: 0; width: auto; height: var(--th, 64px); flex-direction: row; padding: 0 8px 8px; }
+#arBadge {
+  position: fixed; left: 8px; top: 4px; z-index: 11; pointer-events: none; font-size: 12px;
+  background: var(--ink); color: #fff; border-radius: 8px; padding: 3px 8px; opacity: .85;
+}
+#arBadge.lost { background: var(--danger); }
 
 .overlay {
   position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
@@ -102,7 +109,7 @@ body {
 
 <div class="overlay" id="start">
   <div class="card">
-    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 9 · 필기</span></h1>
+    <h1>에어보드 <span style="font-size:13px;font-weight:400;color:#6b7285">버전 10 · 필기 + AR(실험)</span></h1>
     <p>폰을 쥐고 허공에 <b>글자를 한 자씩 크게</b> 쓰면, TV의 줄 공책에 작고 반듯하게 차례로 적혀요. 스마트 뷰로 폰 화면을 TV에 띄우세요.</p>
     <ol>
       <li><b>필기 시작</b>을 누르고 폰을 2초간 가만히 들고 있으세요. 센서 영점을 맞춰요.</li>
@@ -115,8 +122,10 @@ body {
     <div class="warn" id="secureWarn" hidden>이 주소는 https가 아니라서 움직임 센서를 쓸 수 없어요.</div>
     <div class="btns">
       <button class="btn" id="btnAir">필기 시작</button>
+      <button class="btn ghost" id="btnAR" hidden>AR로 시작(실험)</button>
       <button class="btn ghost" id="btnFinger">손가락으로 쓰기</button>
     </div>
+    <p class="small" id="arNote" hidden><b>AR로 시작(실험)</b>: 갤럭시 AR 두들처럼 뒷면 카메라로 폰의 실제 위치를 추적해요. 폰 끝을 펜촉처럼 허공의 유리판에 쓰듯 움직이세요. 시작하면 몇 초간 폰을 천천히 좌우로 움직여 주변을 인식시키고, 뒷면 카메라를 손가락으로 가리지 마세요. 밝은 곳, 무늬가 있는 쪽을 향할 때 잘 돼요. 추적이 끊기면 자이로 방식으로 이어서 써요.</p>
   </div>
 </div>
 
@@ -129,6 +138,7 @@ body {
     <div class="row"><label>떨림 줄이기</label><div class="seg" id="sSmooth"></div></div>
     <div class="row"><label>손글씨를 글자로 바꾸기<br><span class="small">켜면 쓴 획을 구글 손글씨 인식으로 보내 인쇄 글자로 바꿔요(인터넷 필요)</span></label><div class="seg" id="sConv"></div></div>
     <div class="row"><label>진동</label><div class="seg" id="sHaptic"></div></div>
+    <div class="row"><label>AR 모드 글자 크기<br><span class="small">쓰는 칸 한 변을 허공에서 몇 cm로 쓸지</span></label><div class="seg" id="sArSize"></div></div>
     <div class="row"><label>진단 표시</label><div class="seg" id="sDiag"></div></div>
     <div class="row"><label>센서 영점 다시 맞추기</label><div class="seg"><button id="mCalib">시작</button></div></div>
     <div class="btns"><button class="btn" id="mClose">닫기</button></div>
@@ -138,6 +148,7 @@ body {
 <div id="calibBox" hidden>폰을 가만히 들고 있으세요…</div>
 <div id="banner" hidden><span id="bannerText"></span><button id="bannerClose">×</button></div>
 <div id="diagPanel" hidden></div>
+<div id="arBadge" hidden>AR 추적 중</div>
 <div id="toast"></div>
 
 <script>
@@ -156,7 +167,7 @@ body {
   const SPANS = [20, 25, 30, 40, 50];
   const WAITS = [600, 800, 1000, 1300, 1700, 2200];
   const SMOOTHS = [{ n: '약', mc: 2.2, k: 1 }, { n: '보통', mc: 1.2, k: 2 }, { n: '강', mc: 0.7, k: 3 }];
-  const DEFAULTS = { v: 9, lines: 5, span: 30, wait: 1000, smooth: 1, conv: false, haptic: true, diag: false };
+  const DEFAULTS = { v: 9, lines: 5, span: 30, wait: 1000, smooth: 1, conv: false, haptic: true, diag: false, arSize: 0.3 };
   const settings = { ...DEFAULTS };
   try { const s = JSON.parse(localStorage.getItem('airboard.write') || '{}'); if (s.v === 9) Object.assign(settings, s); } catch (e) {}
   const saveSettings = () => { try { localStorage.setItem('airboard.write', JSON.stringify(settings)); } catch (e) {} };
@@ -198,9 +209,19 @@ body {
 
   // ---------- 화면 배치 ----------
   function layout() {
+    const m = Math.round(Math.min(W, H) * 0.035);
+    if (H > W * 1.1) {   // 세로 화면: 공책 위, 쓰는 칸 아래, 버튼 맨 아래
+      const th = clamp(Math.round(H * 0.075), 56, 80);
+      toolsEl.classList.add('row'); toolsEl.style.setProperty('--th', th + 'px');
+      const side = Math.min(W - 2 * m, (H - th - 3 * m) * 0.52);
+      geo.pad = { x: (W - side) / 2, y: H - th - m - side, s: side };
+      geo.nb = { x: m, y: m, w: W - 2 * m, h: geo.pad.y - 2 * m };
+      geo.L = geo.nb.h / settings.lines;
+      return;
+    }
+    toolsEl.classList.remove('row');
     const tw = clamp(Math.round(W * 0.085), 64, 96);
     toolsEl.style.setProperty('--tw', tw + 'px');
-    const m = Math.round(Math.min(W, H) * 0.035);
     const right = W - tw - m;
     const side = Math.min(H - 2 * m, (right - m) * 0.46);
     geo.pad = { x: right - side, y: (H - side) / 2, s: side };
@@ -375,7 +396,7 @@ body {
     const ink = padStrokes.map((s) => s.raw || s);
     items.push(it); flashItem = items.length - 1; flashUntil = performance.now() + 700;
     padStrokes = []; baseDirty = true; saveNote(); buzz(15);
-    if (mode === 'air') { rx = ry = 0.5; fx.reset(0.5); fy.reset(0.5); cx = cy = 0.5; }
+    if (mode === 'air') { rx = ry = 0.5; fx.reset(0.5); fy.reset(0.5); cx = cy = 0.5; xr.anchor = null; xr.f = null; }
     if (settings.conv) recognize(it, ink);
   }
 
@@ -440,6 +461,7 @@ body {
     seg('#sSmooth', SMOOTHS.map((s, i) => [i, s.n]), () => settings.smooth, (v) => { settings.smooth = v; applySmooth(); });
     seg('#sConv', [[false, '끔'], [true, '켬']], () => settings.conv, (v) => setConv(v));
     seg('#sHaptic', [[true, '켬'], [false, '끔']], () => settings.haptic, (v) => { settings.haptic = v; });
+    seg('#sArSize', [[0.2, '20cm'], [0.3, '30cm'], [0.45, '45cm']], () => settings.arSize, (v) => { settings.arSize = v; xr.anchor = null; });
     seg('#sDiag', [[false, '끔'], [true, '켬']], () => settings.diag, (v) => { settings.diag = v; });
   }
 
@@ -505,15 +527,17 @@ body {
     const d = dot(rv, up); rv = rv.map((c, i) => c - d * up[i]);
     const rn = norm(rv) || 1; rv = rv.map((c) => c / rn);
     const yaw = dead(dot(w, up)), pitch = dead(dot(w, rv));   // + = 왼쪽으로, + = 위로
-    if (now < freezeUntil) return;
+    if (now < freezeUntil || arOk(now)) return;   // AR 위치 추적이 살아 있으면 그쪽이 커서를 움직임
     // 쓰는 칸 한 변 = settings.span 도. 가속 없음(글자 모양이 그대로 나오게).
     const k = dt / settings.span;
-    const nx = rx - yaw * k, ny = ry - pitch * k;
+    setCursor(rx - yaw * k, ry - pitch * k, now);
+  }
+  function setCursor(nx, ny, now) {
     rx = clamp(nx, 0.02, 0.98); ry = clamp(ny, 0.02, 0.98);
     const atEdge = nx !== rx || ny !== ry;
     cx = fx.filter(rx, now / 1000); cy = fy.filter(ry, now / 1000);
     if (penDown) {
-      if (atEdge && !edgeHit) { edgeHit = true; buzz(30); toast('칸 끝에 닿았어요. 조금 작게 쓰거나 설정에서 감도를 키우세요', 2600); }
+      if (atEdge && !edgeHit) { edgeHit = true; buzz(30); toast('칸 끝에 닿았어요. 조금 작게 쓰거나 설정에서 칸 크기(감도)를 키우세요', 2600); }
       else if (!atEdge) edgeHit = false;
       addPoint(cx, cy, now);
     }
@@ -522,7 +546,7 @@ body {
   function finishCalib() {
     const c = calib; calib = null; $('#calibBox').hidden = true;
     if (c && c.n > 20) bias = c.sum.map((v) => clamp(v / c.n, -BIAS_MAX, BIAS_MAX));
-    rx = ry = cx = cy = 0.5; fx.reset(0.5); fy.reset(0.5); buzz(30);
+    rx = ry = cx = cy = 0.5; fx.reset(0.5); fy.reset(0.5); xr.anchor = null; xr.f = null; buzz(30);
     toast('준비됐어요. 엄지로 누른 채 오른쪽 칸에 크게 써 보세요', 3000);
   }
 
@@ -568,6 +592,54 @@ body {
     }).catch(() => fallback(inFrame ? 'frame' : 'denied'));
   }
   $('#btnAir').onclick = startAir;
+  // ---------- AR 모드(실험): 갤럭시 AR 두들처럼 ARCore 모션 트래킹으로 폰의 실제 위치를 읽는다 ----------
+  // WebXR immersive-ar 세션을 열고, 카메라 영상 위에 흰 보드(DOM 오버레이)를 덮는다. 펜촉 = 폰 위치 + 가리키는 축으로 12cm.
+  // 쓰는 면은 처음 가리킨 방향에 수직인 세로 유리판. 쓰는 칸 한 변 = settings.arSize 미터.
+  const xr = { s: null, ref: null, gl: null, last: 0, anchor: null, f: null, r: null, pos: null, lostCount: 0, wasOk: false };
+  function arOk(now) { return !!xr.s && now - xr.last < 250; }
+  function onXRFrame(t, frame) {
+    const s = frame.session; s.requestAnimationFrame(onXRFrame);
+    const gl = xr.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, s.renderState.baseLayer.framebuffer);
+    gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);   // 카메라 영상은 TV에 안 보이게 흰색으로 덮음
+    const now = performance.now(), pose = frame.getViewerPose(xr.ref), badge = $('#arBadge');
+    if (!pose || pose.emulatedPosition) {
+      if (xr.wasOk) { xr.wasOk = false; xr.lostCount++; badge.textContent = 'AR 추적 끊김 · 자이로로 쓰는 중'; badge.classList.add('lost'); }
+      return;
+    }
+    const m = pose.transform.matrix;
+    const top = [m[4], m[5], m[6]], back = [-m[8], -m[9], -m[10]];
+    const ax = Math.abs(top[1]) < Math.abs(back[1]) ? top : back;      // 수평에 가까운 쪽이 가리키는 축
+    if (!xr.f) { const n = Math.hypot(ax[0], ax[2]) || 1; xr.f = [ax[0] / n, 0, ax[2] / n]; xr.r = [-xr.f[2], 0, xr.f[0]]; }
+    const tip = [m[12] + ax[0] * 0.12, m[13] + ax[1] * 0.12, m[14] + ax[2] * 0.12];
+    xr.pos = [m[12], m[13], m[14]];
+    const u = tip[0] * xr.r[0] + tip[2] * xr.r[2], v = -tip[1], S = settings.arSize;
+    if (!xr.anchor || !xr.wasOk || now < freezeUntil) xr.anchor = [u - rx * S, v - ry * S];   // 지금 커서 자리에 이어 붙임(엄지 닿는 흔들림도 흡수)
+    if (!xr.wasOk) { xr.wasOk = true; badge.textContent = 'AR 추적 중'; badge.classList.remove('lost'); }
+    xr.last = now;
+    if (now < freezeUntil) return;
+    let nx = (u - xr.anchor[0]) / S, ny = (v - xr.anchor[1]) / S;
+    // 칸 밖으로 나가면 기준점을 끌고 가서, 돌아올 때 바로 칸 안으로 들어오게
+    if (nx > 0.98) xr.anchor[0] += (nx - 0.98) * S; else if (nx < 0.02) xr.anchor[0] += (nx - 0.02) * S;
+    if (ny > 0.98) xr.anchor[1] += (ny - 0.98) * S; else if (ny < 0.02) xr.anchor[1] += (ny - 0.02) * S;
+    setCursor(nx, ny, now);
+  }
+  async function startAR() {
+    try {
+      const s = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local'], optionalFeatures: ['dom-overlay'], domOverlay: { root: document.body } });
+      const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { xrCompatible: true, alpha: false });
+      if (gl.makeXRCompatible) await gl.makeXRCompatible();
+      s.updateRenderState({ baseLayer: new XRWebGLLayer(s, gl) });
+      xr.ref = await s.requestReferenceSpace('local'); xr.gl = gl; xr.s = s; xr.anchor = null; xr.f = null; xr.wasOk = false;
+      s.addEventListener('end', () => { xr.s = null; $('#arBadge').hidden = true; toast('AR이 끝났어요. 자이로 방식으로 계속 써요', 3000); });
+      s.requestAnimationFrame(onXRFrame);
+      enterBoard('air'); $('#arBadge').hidden = false; $('#arBadge').textContent = '주변 인식 중 · 폰을 천천히 좌우로';
+      window.addEventListener('devicemotion', onMotion);   // 자이로는 끊겼을 때 이어 쓰기용
+      if (!s.domOverlayState) toast('이 폰에서는 보드를 카메라 화면 위에 띄울 수 없어요', 4000);
+      setTimeout(resize, 300);
+    } catch (e) { console.warn('AR start failed', e); toast('AR을 시작할 수 없어서 자이로 방식으로 시작해요 (' + (e && (e.name || e.message) || '') + ')', 4000); startAir(); }
+  }
+  $('#btnAR').onclick = startAR;
+  if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-ar').then((ok) => { if (ok) { $('#btnAR').hidden = false; $('#arNote').hidden = false; } }).catch(() => {});
   $('#btnFinger').onclick = () => { goFullscreen(true); enterBoard('finger'); };
   if (!window.isSecureContext) $('#secureWarn').hidden = false;
   if (inFrame) $('#frameWarn').hidden = false;
@@ -577,7 +649,7 @@ body {
   setInterval(() => {
     const now = performance.now(); mRate = (motionValid - lc.m) / ((now - lc.t) / 1000); lc = { m: motionValid, t: now };
     const el = $('#diagPanel'); el.hidden = !settings.diag || !mode; if (el.hidden) return;
-    el.textContent = `${mode === 'air' ? '에어펜' : '손가락'} · 센서 ${mRate.toFixed(0)}/초 · 영점 ${bias.map((b) => b.toFixed(2)).join(',')}\n커서 ${cx.toFixed(2)},${cy.toFixed(2)} · 누름 ${penDown ? '예' : '아니오'} · 칸 획 ${padStrokes.length} · 글자 ${items.filter((i) => i.t === 'g').length}`;
+    el.textContent = `${mode === 'air' ? '에어펜' : '손가락'} · 센서 ${mRate.toFixed(0)}/초 · 영점 ${bias.map((b) => b.toFixed(2)).join(',')}\n커서 ${cx.toFixed(2)},${cy.toFixed(2)} · 누름 ${penDown ? '예' : '아니오'} · 칸 획 ${padStrokes.length} · 글자 ${items.filter((i) => i.t === 'g').length}${xr.s ? `\nAR ${arOk(now) ? '추적 중' : '끊김'} · 위치 ${xr.pos ? xr.pos.map((v) => v.toFixed(2)).join(',') : '-'} · 끊김 ${xr.lostCount}회` : ''}`;
   }, 300);
 
   window.addEventListener('resize', resize);
